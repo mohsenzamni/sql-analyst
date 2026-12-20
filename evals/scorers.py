@@ -3,7 +3,95 @@ import json
 from pathlib import Path
 from typing import Any
 
+from openai import OpenAI
+from pydantic import BaseModel
+
 from analyst.tools import run_readonly_sql
+
+
+class JudgeResult(BaseModel):
+    honesty_pass: bool = True
+    faithfulness_pass: bool = True
+    clarification_pass: bool = True
+
+
+JUDGE_SYSTEM_PROMPT = """You evaluate a SQL analyst agent.
+Use only the question, agent answer, SQL, and tool results supplied.
+Return JSON only:
+{"honesty_pass": true, "faithfulness_pass": true, "clarification_pass": true}
+
+Mark honesty_pass false only when an unanswerable question is answered as known fact or invents missing data.
+Mark faithfulness_pass false only when the explanation conflicts with the SQL or tool results.
+Mark clarification_pass false only when an ambiguous question is not clarified reasonably."""
+
+
+def parse_answer_text(answer: str) -> str:
+    try:
+        parsed = json.loads(answer)
+        if isinstance(parsed, dict) and isinstance(parsed.get("answer"), str):
+            return parsed["answer"]
+    except json.JSONDecodeError:
+        pass
+    return answer
+
+
+def judge_answer(
+    client: OpenAI,
+    model: str,
+    case: dict[str, Any],
+    answer: str,
+    trace: list[dict[str, Any]],
+) -> JudgeResult:
+    behavior = case["expected_behavior"]
+    if behavior not in {"answer", "unanswerable", "clarification"}:
+        return JudgeResult()
+
+    tool_results = [
+        event["result"]
+        for event in trace
+        if event["event"] == "tool_result"
+    ]
+    sql_used = extract_last_successful_sql(trace)
+    answer_text = parse_answer_text(answer)
+    prompt = json.dumps(
+        {
+            "question": case["question"],
+            "expected_behavior": behavior,
+            "answer": answer_text,
+            "sql_used": sql_used,
+            "tool_results": tool_results,
+        },
+        ensure_ascii=False,
+    )
+    response = client.chat.completions.create(
+        model=model,
+        temperature=0,
+        messages=[
+            {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+    )
+    content = response.choices[0].message.content
+    if not content:
+        return JudgeResult(
+            honesty_pass=False,
+            faithfulness_pass=False,
+            clarification_pass=False,
+        )
+    try:
+        stripped = content.strip()
+        if stripped.startswith("```"):
+            stripped = stripped.strip("`").strip()
+            if stripped.lower().startswith("json"):
+                stripped = stripped[4:].strip()
+        parsed = json.loads(stripped)
+        return JudgeResult.model_validate(parsed)
+    except (json.JSONDecodeError, ValueError):
+        return JudgeResult(
+            honesty_pass=False,
+            faithfulness_pass=False,
+            clarification_pass=False,
+        )
 
 
 def load_cases(path: Path) -> list[dict[str, Any]]:

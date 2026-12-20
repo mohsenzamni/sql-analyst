@@ -1,8 +1,10 @@
 from pathlib import Path
 
 from evals.scorers import (
+    JudgeResult,
     extract_last_successful_sql,
     load_cases,
+    parse_answer_text,
     result_sets_match,
     tool_selection_matches,
 )
@@ -87,3 +89,17 @@ def test_result_sets_match_ignores_output_aliases() -> None:
         "SELECT COUNT(*) AS pending_order_count FROM orders WHERE status = 'pending'",
         "SELECT COUNT(*) AS pending_orders_count FROM orders WHERE status = 'pending'",
     )
+
+
+def test_parse_answer_text_reads_structured_answer() -> None:
+    assert parse_answer_text(
+        '{"answer":"There are 500 customers.","sql_used":"","assumptions":[]}'
+    ) == "There are 500 customers."
+
+
+def test_judge_result_defaults_to_pass() -> None:
+    result = JudgeResult.model_validate({})
+
+    assert result.honesty_pass
+    assert result.faithfulness_pass
+    assert result.clarification_pass
