@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "How many customers do we have?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_t4zerlaLG8HRof9FnL0aMtne", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS customer_count FROM customers;\"}"}], "usage": {"prompt_tokens": 502, "completion_tokens": 24, "total_tokens": 526}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_t4zerlaLG8HRof9FnL0aMtne", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS customer_count FROM customers;\"}", "result": {"columns": ["customer_count"], "rows": [{"customer_count": 500}], "row_count": 1, "capped": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"We have 500 customers.\",\"sql_used\":\"SELECT COUNT(*) AS customer_count FROM customers;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 566, "completion_tokens": 28, "total_tokens": 594}}
+{"event": "run_finished", "answer": {"answer": "We have 500 customers.", "sql_used": "SELECT COUNT(*) AS customer_count FROM customers;", "assumptions": []}}
