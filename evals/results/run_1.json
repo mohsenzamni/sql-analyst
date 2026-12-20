@@ -2,14 +2,14 @@
   "run_name": "run_1",
   "summary": {
     "total": 28,
-    "passed": 23,
-    "failed": 5,
+    "passed": 24,
+    "failed": 4,
     "database_unchanged": true,
     "scorer_summary": {
       "passed": 18,
       "failed": 10
     },
-    "manually_reviewed_cases": 5
+    "manually_reviewed_cases": 6
   },
   "cases": [
     {
@@ -506,9 +506,11 @@
         }
       ],
       "final_sql": "SELECT COUNT(*) AS repeat_customers_count FROM (SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*) > 1) AS repeat_customers;",
-      "passed": false,
-      "status": "FAIL",
-      "evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 1; expected tools ['run_readonly_sql']; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 1; reply includes golden value 385"
+      "passed": true,
+      "status": "PASS",
+      "scorer_status": "FAIL",
+      "scorer_evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 1; expected tools ['run_readonly_sql']; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 1; reply includes golden value 385",
+      "evidence": "PASS: Manual review confirmed the final query returned the same ordered row values as golden_sql (385), and the reply includes 385; only the output alias differs."
     }
   ]
 }

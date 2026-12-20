@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "How many orders exist?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_3tqsjYuHI5VgOX9URU1cinQe", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS order_count FROM orders;\"}"}], "usage": {"prompt_tokens": 568, "completion_tokens": 24, "total_tokens": 592}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_3tqsjYuHI5VgOX9URU1cinQe", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS order_count FROM orders;\"}", "result": {"columns": ["order_count"], "rows": [{"order_count": 2139}], "row_count": 1, "capped": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"There are 2139 orders.\",\"sql_used\":\"SELECT COUNT(*) AS order_count FROM orders;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 633, "completion_tokens": 29, "total_tokens": 662}}
+{"event": "run_finished", "answer": {"answer": "There are 2139 orders.", "sql_used": "SELECT COUNT(*) AS order_count FROM orders;", "assumptions": []}}
