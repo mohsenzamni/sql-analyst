@@ -50,6 +50,7 @@ python evals/run_evals.py <run_name> --repeat 1 --split final_holdout
 ```
 
 Baseline-equivalent repeated run, excluding the unseen final holdout:
+Run this while the baseline (pre-ablation) prompt is restored:
 
 ```powershell
 python evals/run_evals.py baseline_repeat_3 --repeat 3 --exclude-split final_holdout
@@ -65,6 +66,13 @@ Run only the final holdout once with the final prompt:
 
 ```powershell
 python evals/run_evals.py run_22_final_holdout --repeat 1 --split final_holdout
+```
+
+Rescore and compare repeated runs:
+
+```powershell
+python evals/rescore.py baseline_repeat_3 run_21_final run_22_final_holdout
+python evals/compare.py baseline_repeat_3_rescored run_21_final_rescored
 ```
 
 ## Rescore saved results

@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from evals.run_evals import build_report, score_case
+from evals.run_evals import build_report, build_repeated_result, score_case
 from evals.scorers import load_cases, read_trace
 
 
@@ -51,25 +51,7 @@ def rescore_run(run_name: str) -> Path:
                     "sql_call_count": attempt_result["sql_call_count"],
                     "tool_call_count": attempt_result["tool_call_count"],
                 })
-            pass_count = sum(1 for attempt in attempts if attempt["passed"])
-            pass_rate = pass_count / len(attempts)
-            final_attempt = attempts[-1]
-            results.append({
-                "id": stored["id"],
-                "input": stored["input"],
-                "pass_condition": stored["pass_condition"],
-                "legacy": bool(cases[stored["id"]].get("legacy", False)),
-                "final_reply": final_attempt["final_reply"],
-                "tool_calls": final_attempt["tool_calls"],
-                "final_sql": final_attempt["final_sql"],
-                "sql_call_count": final_attempt["sql_call_count"],
-                "tool_call_count": final_attempt["tool_call_count"],
-                "passed": pass_rate == 1.0,
-                "status": "PASS" if pass_rate == 1.0 else "FAIL",
-                "evidence": f"pass rate {pass_count}/{len(attempts)}",
-                "attempts": attempts,
-                "pass_rate": pass_rate,
-            })
+            results.append(build_repeated_result(cases[stored["id"]], attempts))
         else:
             trace = read_trace(trace_dir / f"{stored['id']}.jsonl")
             results.append(

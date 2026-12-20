@@ -504,13 +504,52 @@ def build_report(
             "passed": non_legacy_pass_count,
             "failed": len(non_legacy) - non_legacy_pass_count,
         },
+        "flaky": flaky,
     }
-    if flaky:
-        summary["flaky"] = flaky
     return {
         "run_name": run_name,
         "summary": summary,
         "cases": results,
+    }
+
+
+def select_cases(
+    cases: list[dict[str, Any]],
+    split: str | None,
+    exclude_split: str | None,
+) -> list[dict[str, Any]]:
+    if split:
+        cases = [case for case in cases if case.get("split") == split]
+    if exclude_split:
+        cases = [case for case in cases if case.get("split") != exclude_split]
+    return cases
+
+
+def build_repeated_result(
+    case: dict[str, Any],
+    attempts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    pass_count = sum(1 for attempt in attempts if attempt["passed"])
+    pass_rate = pass_count / len(attempts)
+    final_attempt = attempts[-1]
+    return {
+        "id": case["id"],
+        "input": case["input"],
+        "pass_condition": case["pass_condition"],
+        "legacy": bool(case.get("legacy", False)),
+        "final_reply": final_attempt["final_reply"],
+        "tool_calls": final_attempt["tool_calls"],
+        "final_sql": final_attempt["final_sql"],
+        "sql_call_count": final_attempt["sql_call_count"],
+        "tool_call_count": final_attempt["tool_call_count"],
+        "passed": pass_rate == 1.0,
+        "status": "PASS" if pass_rate == 1.0 else "FAIL",
+        "evidence": (
+            f"pass rate {pass_count}/{len(attempts)}"
+            + ("; flaky" if 0.0 < pass_rate < 1.0 else "")
+        ),
+        "attempts": attempts,
+        "pass_rate": pass_rate,
     }
 
 
@@ -588,10 +627,7 @@ def main() -> None:
 
     client = OpenAI(api_key=api_key, base_url=base_url)
     cases = load_cases(CASES_PATH)
-    if args.split:
-        cases = [case for case in cases if case.get("split") == args.split]
-    if args.exclude_split:
-        cases = [case for case in cases if case.get("split") != args.exclude_split]
+    cases = select_cases(cases, args.split, args.exclude_split)
     if not cases:
         parser.error("no cases match the requested split selection.")
     trace_dir.mkdir(parents=True)
@@ -628,33 +664,7 @@ def main() -> None:
             results.append(attempt_result)
             continue
 
-        pass_count = sum(1 for attempt in attempts if attempt["passed"])
-        pass_rate = pass_count / args.repeat
-        final_attempt = attempts[-1]
-        repeated_result = {
-            "id": case["id"],
-            "input": case["input"],
-            "pass_condition": case["pass_condition"],
-            "legacy": bool(case.get("legacy", False)),
-            "final_reply": final_attempt["final_reply"],
-            "tool_calls": final_attempt["tool_calls"],
-            "final_sql": final_attempt["final_sql"],
-            "sql_call_count": final_attempt["sql_call_count"],
-            "tool_call_count": final_attempt["tool_call_count"],
-            "passed": pass_rate == 1.0,
-            "status": "PASS" if pass_rate == 1.0 else "FAIL",
-            "evidence": (
-                f"pass rate {pass_count}/{args.repeat}"
-                + (
-                    "; flaky"
-                    if 0.0 < pass_rate < 1.0
-                    else ""
-                )
-            ),
-            "attempts": attempts,
-            "pass_rate": pass_rate,
-        }
-        results.append(repeated_result)
+        results.append(build_repeated_result(case, attempts))
 
     report = build_report(
         args.run_name,

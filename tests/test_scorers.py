@@ -1,4 +1,10 @@
-from evals.run_evals import build_report, evaluate_case, score_case
+from evals.run_evals import (
+    build_report,
+    build_repeated_result,
+    evaluate_case,
+    score_case,
+    select_cases,
+)
 from evals.scorers import (
     extra_columns_rows_match,
     rows_match,
@@ -108,6 +114,7 @@ def test_summary_totals_match_case_verdicts() -> None:
             "passed": 2,
             "failed": 1,
         },
+        "flaky": [],
     }
 
 
@@ -321,3 +328,47 @@ def test_build_report_lists_flaky_cases() -> None:
     report = build_report("repeated", results, database_unchanged=True)
 
     assert report["summary"]["flaky"] == ["flaky_case"]
+
+
+def test_select_cases_supports_split_filters() -> None:
+    cases = [
+        {"id": "holdout", "split": "final_holdout"},
+        {"id": "normal", "category": "routine"},
+    ]
+
+    assert [case["id"] for case in select_cases(cases, "final_holdout", None)] == [
+        "holdout"
+    ]
+    assert [case["id"] for case in select_cases(cases, None, "final_holdout")] == [
+        "normal"
+    ]
+
+
+def test_build_repeated_result_records_flaky_pass_rate() -> None:
+    case = {
+        "id": "flaky",
+        "input": "Sample",
+        "pass_condition": "Pass.",
+        "checks": ["nonempty_reply"],
+    }
+    attempts = [
+        {
+            "attempt": attempt,
+            "passed": passed,
+            "status": "PASS" if passed else "FAIL",
+            "evidence": "attempt evidence",
+            "final_reply": "Answer",
+            "tool_calls": [],
+            "final_sql": None,
+            "sql_call_count": 0,
+            "tool_call_count": 0,
+        }
+        for attempt, passed in [(1, True), (2, False), (3, True)]
+    ]
+
+    result = build_repeated_result(case, attempts)
+
+    assert result["pass_rate"] == 2 / 3
+    assert result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert "flaky" in result["evidence"]
