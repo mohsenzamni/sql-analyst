@@ -1,0 +1,82 @@
+from pathlib import Path
+
+from evals.scorers import (
+    extract_last_successful_sql,
+    load_cases,
+    result_sets_match,
+    tool_selection_matches,
+)
+
+
+def test_loads_phase4_cases() -> None:
+    cases = load_cases(Path("evals") / "cases.jsonl")
+
+    assert len(cases) == 15
+    assert all("id" in case for case in cases)
+    assert all("expected_tools" in case for case in cases)
+
+
+def test_extract_last_successful_sql() -> None:
+    trace = [
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "name": "run_readonly_sql",
+                    "arguments": '{"query":"SELECT bad_column FROM customers"}',
+                }
+            ],
+        },
+        {
+            "event": "tool_result",
+            "tool_call_id": "call-1",
+            "name": "run_readonly_sql",
+            "result": {"error": "no such column"},
+            "arguments": '{"query":"SELECT bad_column FROM customers"}',
+        },
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {
+                    "id": "call-2",
+                    "name": "run_readonly_sql",
+                    "arguments": '{"query":"SELECT COUNT(*) FROM customers"}',
+                }
+            ],
+        },
+        {
+            "event": "tool_result",
+            "tool_call_id": "call-2",
+            "name": "run_readonly_sql",
+            "result": {"columns": ["count"], "rows": [{"count": 500}]},
+            "arguments": '{"query":"SELECT COUNT(*) FROM customers"}',
+        },
+    ]
+
+    assert extract_last_successful_sql(trace) == "SELECT COUNT(*) FROM customers"
+
+
+def test_tool_selection_matches_exact_tool_set() -> None:
+    trace = [
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "name": "run_readonly_sql",
+                    "arguments": "{}",
+                }
+            ],
+        }
+    ]
+
+    assert tool_selection_matches(trace, ["run_readonly_sql"])
+    assert not tool_selection_matches(trace, [])
+
+
+def test_result_sets_match_is_order_insensitive_by_default() -> None:
+    assert result_sets_match(
+        "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
+        "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
+    )
