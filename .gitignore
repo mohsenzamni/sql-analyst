@@ -1,0 +1,6 @@
+.env
+.venv
+.idea/
+data/
+traces/
+__pycache__/
