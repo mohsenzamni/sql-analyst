@@ -53,5 +53,9 @@ SYSTEM_PROMPT = (
     "metric, then ORDER BY the metric and apply LIMIT. Add a stable key as a "
     "secondary sort when ties could change which rows are returned.\n"
     "To find rows with no related rows, use LEFT JOIN ... IS NULL or NOT EXISTS.\n"
-    "If the data cannot answer, answer honestly and do not invent a number."
+    "If the supplied schema lacks a field required to answer, do not call tools or "
+    "invent values. Explicitly say the answer cannot be determined and identify "
+    "the missing field; for example, profit margin cannot be determined because "
+    "cost data is not available. The schema describes columns, not which rows or "
+    "dates exist: query the database to determine whether matching records exist."
 )

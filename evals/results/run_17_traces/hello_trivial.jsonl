@@ -1,0 +1,3 @@
+{"event": "run_started", "question": "hi", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "I can help you with questions about the sales database. What would you like to know?", "tool_calls": [], "usage": {"prompt_tokens": 849, "completion_tokens": 19, "total_tokens": 868}}
+{"event": "run_finished", "answer": {"answer": "I can help you with questions about the sales database. What would you like to know?", "sql_used": "", "assumptions": []}}
