@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "How many customers do we have?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_iM20UKy1HBY0gDZY2hjEhYu1", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) FROM customers;\"}"}], "usage": {"prompt_tokens": 618, "completion_tokens": 21, "total_tokens": 639}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_iM20UKy1HBY0gDZY2hjEhYu1", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) FROM customers;\"}", "result": {"columns": ["COUNT(*)"], "rows": [{"COUNT(*)": 500}], "row_count": 1, "truncated": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"We have 500 customers.\",\"sql_used\":\"SELECT COUNT(*) FROM customers;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 679, "completion_tokens": 25, "total_tokens": 704}}
+{"event": "run_finished", "answer": {"answer": "We have 500 customers.", "sql_used": "SELECT COUNT(*) FROM customers;", "assumptions": []}}
