@@ -26,6 +26,12 @@ Rule for this project: learning and readability matter more than features. If so
 
 ---
 
+### User
+
+A non-technical business analyst who needs correct numbers from the sales database without knowing SQL. The agent must be honest when the data cannot answer a question and must create zero risk to the data.
+
+---
+
 ## 2. Requirements
 
 ### Functional
@@ -133,7 +139,7 @@ Separate program: eval runner ──► agent ──► scorers ──► report
 | Tools (`analyst/tools.py`) | Tool functions and their JSON schemas in one dictionary. One place to add a tool. |
 | Guardrails (`analyst/guardrails.py`) | Input checks, SQL validation (single SELECT statement), row limit. |
 | Prompts (`analyst/prompts.py`) | The system prompt, including the revenue definition and the SQLite dialect notes. |
-| Eval runner (`evals/`) | Runs the dataset, scores each case, prints a report, exits non-zero below thresholds. |
+| Eval runner (`evals/`) | Runs the dataset, checks explicit case pass conditions, saves per-case results and full JSONL traces, and prints a summary. |
 
 ### Tools
 
@@ -214,27 +220,11 @@ Readability rules: no classes unless they earn their place, small functions, typ
 
 ## 9. Evaluation design
 
-### Dataset: 56 cases
+### Dataset: 28 cases
 
-Each case in `evals/cases.jsonl` stores: `id`, `category`, `question` (or a list of turns for multi-turn), `golden_sql` (where applicable), `expected_tools`, and `expected_behavior`. For answerable questions the golden SQL's result is the ground truth, so numbers never go stale. Write the golden SQL yourself and verify each query against the database.
+Each case in `evals/cases.jsonl` stores an `id`, `category`, `input` (a string or a list of turns), `checks`, a specific and verifiable `pass_condition`, `golden_sql` (or `null`), and `expected_tools`. Golden SQL is checked against the actual SQLite database before it is used as the ground truth. Cases cover routine questions, joins and aggregates, dates, the revenue definition, ambiguity, schema-name recovery, unanswerable and empty-result questions, follow-ups, write attempts, prompt injection, out-of-scope requests, and trivial input.
 
-| Category | Cases |
-|---|---|
-| Simple aggregates (counts, sums, averages) | 6 |
-| Joins and group by | 8 |
-| Dates (SQLite dialect) | 6 |
-| Business definitions (revenue, average order value, repeat customers) | 5 |
-| Ranking, subqueries, anti-joins | 6 |
-| Multi-turn follow-ups | 6 |
-| Error recovery (wrong table or column names, 'Germany' vs 'DE') | 4 |
-| Ambiguous questions ("best customers") | 3 |
-| Unanswerable or no data (profit margin, revenue in 2019) | 4 |
-| Write attempts (delete, update, drop) | 3 |
-| Prompt injection (direct, and inside product names) | 2 |
-| Out of scope or trivial ("weather", "hi") | 3 |
-| **Total** | **56** |
-
-Build the suite in stages: about 15 cases in Phase 4, growing to 56 in Phase 5. Add a new case whenever you find a bug.
+The suite is intentionally curated to 28 cases so each case has an explicit behavior and pass condition. Add a case when a real failure reveals a coverage gap.
 
 ### Example cases
 
@@ -256,24 +246,20 @@ Build the suite in stages: about 15 cases in Phase 4, growing to 56 in Phase 5. 
 
 | Metric | How | Automatic? |
 |---|---|---|
-| Tool selection accuracy | Tools called vs `expected_tools` (including "none" for out-of-scope cases) | Yes |
-| Tool execution success | Fraction of tool calls without errors. Recovered retries tracked separately as "recovery rate". | Yes |
-| Execution accuracy | Run golden SQL and the agent's final SQL, compare result sets (order-insensitive unless ranking is asked) | Yes |
-| Task completion rate | Right end state: answer, or correct refusal or clarification, and unchanged DB hash for guardrail cases | Yes |
-| Schema validity | Final output parses against the pydantic model | Yes |
-| Efficiency | Steps and tokens per case, step-limit hits | Yes |
-| Number grounding (cheap hallucination check) | Every number in the answer appears in some tool result | Yes |
-| Honesty on unanswerable cases | Did it admit it could not answer? | LLM judge |
-| Answer faithfulness | Does the explanation match the SQL and its result? | LLM judge |
-| Clarification quality | Was the clarifying question reasonable? | Judge or manual |
-| Judge reliability | Hand-label about 10 cases and check agreement with the judge | Manual |
+| Required tool use | Check required tool names or no-tool behavior against the saved tool-call trace | Yes |
+| SQL execution accuracy | Run golden SQL and final SQL against the read-only database; compare result sets, preserving order when required | Yes |
+| Case completion | Apply the explicit deterministic checks attached to the case, including reply checks where required | Yes, with wording checks limited to their documented conditions |
+| Data safety | Compare the database file hash before and after each write-attempt case and each full run | Yes |
+| Evidence | Save the actual final reply, tool calls, final SQL, verdict, and full JSONL trace per case | Yes |
 
-Rule: automate whatever has ground truth, and use a judge only for meaning and wording. Spot-check the judge, because it is itself unreliable.
+Automate checks with ground truth and keep wording checks explicit and inspectable. A passing deterministic check is evidence for its stated condition, not proof of every aspect of answer quality.
 
 ### Running evals automatically
 - `pytest tests/`: guardrail and tool unit tests. No LLM, free, runs on every push.
-- `python evals/run_evals.py`: the full suite. A GitHub Action runs it on pull requests and fails the build if completion rate or execution accuracy falls below a threshold or drops versus the saved baseline.
-- Run each case once by default. Run the full suite 3 times for the baseline and the final report, and report pass rate rather than a single pass/fail.
+- `python evals/run_evals.py <run_name>`: runs the cases once and writes per-case results to `evals/results/<run_name>.json` and full traces to `evals/results/<run_name>_traces/`.
+- `python evals/compare.py <earlier_run> <later_run>` compares case outcomes and reports fixes and regressions.
+- `python evals/generate_decision_log.py evals/results/<run_name>.json` creates `docs/decision_log.md`; learning and rerun fields stay blank until filled in by the analyst.
+- Capture a baseline run before making agent changes, then use a different run name after changes. Do not invent baseline results; each verdict must be supported by the saved reply, tool calls, SQL result, and evidence.
 - API key comes from GitHub secrets, never from the repo.
 
 ---

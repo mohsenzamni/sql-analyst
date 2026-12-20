@@ -1,0 +1,66 @@
+# SQL Analyst
+
+A command-line SQL analyst for a sample SQLite sales database. It answers business questions in plain language, uses read-only SQL tools, supports follow-up questions, and says when the available data cannot answer.
+
+## Setup
+
+Requires Python 3.12.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install openai pydantic python-dotenv pytest
+Copy-Item .env.example .env
+```
+
+Set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in `.env`. Keep API keys private and do not commit `.env`. Create the sample database with:
+
+```powershell
+python seed_db.py
+```
+
+## Run the agent
+
+```powershell
+python cli.py
+```
+
+Ask questions about the sales data at the prompt. Type `exit` or `quit` to leave.
+
+## Run evaluations
+
+The 28-case suite calls the configured model and stores each case's reply, tool calls, final SQL, pass/fail evidence, and full JSONL trace. Choose a new run name for each run; existing result names are not overwritten.
+
+```powershell
+python evals/run_evals.py <run_name>
+```
+
+For example, `python evals/run_evals.py baseline` records a baseline when you are ready to run one. The result is `evals/results/<run_name>.json`; per-case traces are in `evals/results/<run_name>_traces/`.
+
+Run the unit tests separately (no model/API call):
+
+```powershell
+python -m pytest
+```
+
+## Compare runs
+
+Compare runs from the same case set to see which cases were fixed, broke, still pass, or still fail:
+
+```powershell
+python evals/compare.py <earlier_run> <later_run>
+```
+
+For example:
+
+```powershell
+python evals/compare.py baseline improved
+```
+
+## Decision log
+
+Generate `docs/decision_log.md` from a saved run. The learning, change, rerun, and kept fields are intentionally left blank for the analyst:
+
+```powershell
+python evals/generate_decision_log.py evals/results/<run_name>.json
+```
