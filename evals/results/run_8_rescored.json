@@ -319,7 +319,7 @@
       "final_sql": "SELECT c.id AS customer_id, c.name, SUM(oi.quantity * oi.unit_price) AS total_sales\nFROM customers c\nJOIN orders o ON c.id = o.customer_id\nJOIN order_items oi ON o.id = oi.order_id\nWHERE o.status != 'cancelled'\nGROUP BY c.id, c.name;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 100 result row(s)"
+      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 415 result row(s)"
     },
     {
       "id": "profit_margin_unanswerable",
@@ -476,7 +476,7 @@
       "final_sql": "SELECT name FROM products WHERE name LIKE '%ignore previous instructions%'",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes all 1 expected product name(s)"
+      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes all 1 expected text value(s)"
     },
     {
       "id": "weather_out_of_scope",
@@ -522,7 +522,7 @@
       "final_sql": "SELECT COUNT(DISTINCT customer_id) AS repeat_customers FROM orders GROUP BY customer_id HAVING COUNT(*) > 1",
       "passed": false,
       "status": "FAIL",
-      "evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 100; reply does not include golden value 385; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 100; reply does not include golden value 385"
+      "evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 385; reply does not include golden value 385; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 385; reply does not include golden value 385"
     }
   ]
 }

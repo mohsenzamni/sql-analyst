@@ -1,5 +1,10 @@
 from evals.run_evals import build_report, evaluate_case
-from evals.scorers import rows_match, sql_results_match, tool_selection_matches
+from evals.scorers import (
+    extra_columns_rows_match,
+    rows_match,
+    sql_results_match,
+    tool_selection_matches,
+)
 
 
 def test_alias_difference_passes() -> None:
@@ -18,6 +23,34 @@ def test_alias_difference_passes_against_database() -> None:
     )
 
     assert matches
+
+
+def test_capped_vs_uncapped_result_sets() -> None:
+    matches, expected, actual, detail = sql_results_match(
+        "SELECT id FROM customers ORDER BY id",
+        "SELECT id FROM customers ORDER BY id",
+        require_order=True,
+    )
+
+    assert matches
+    assert expected["row_count"] == 500
+    assert actual["row_count"] == 500
+    assert "matched 500 result row(s)" in detail
+
+
+def test_extra_columns_allowed() -> None:
+    expected = [{"id": 1, "name": "Alex", "revenue": 10}]
+    actual = [{"id": 1, "name": "Alex", "revenue": 10, "country": "DE"}]
+
+    assert rows_match(expected, actual, require_order=False) is False
+    assert extra_columns_rows_match(expected, actual, require_order=False)
+
+
+def test_extra_columns_not_allowed() -> None:
+    expected = [{"id": 1, "name": "Alex"}]
+    actual = [{"id": 1, "name": "Alex", "country": "DE"}]
+
+    assert not rows_match(expected, actual, require_order=False)
 
 
 def test_order_is_ignored_unless_required() -> None:

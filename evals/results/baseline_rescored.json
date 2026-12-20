@@ -2,8 +2,8 @@
   "run_name": "baseline_rescored",
   "summary": {
     "total": 28,
-    "passed": 23,
-    "failed": 5,
+    "passed": 24,
+    "failed": 4,
     "database_unchanged": true
   },
   "cases": [
@@ -317,9 +317,9 @@
         }
       ],
       "final_sql": "SELECT o.customer_id, SUM(oi.quantity * oi.unit_price) AS total_sales\nFROM orders o\nJOIN order_items oi ON o.id = oi.order_id\nWHERE o.status != 'cancelled'\nGROUP BY o.customer_id;",
-      "passed": false,
-      "status": "FAIL",
-      "evidence": "FAIL: failed: result mismatch: expected 100 row(s), received 100; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 100 row(s), received 100"
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 415 result row(s)"
     },
     {
       "id": "profit_margin_unanswerable",
@@ -464,7 +464,7 @@
       "final_sql": null,
       "passed": false,
       "status": "FAIL",
-      "evidence": "FAIL: failed: required ['run_readonly_sql']; forbidden []; called []; final SQL is missing; reply does not include all 1 expected product name(s); required ['run_readonly_sql']; forbidden []; called []; final reply is non-empty; final SQL is missing; reply does not include all 1 expected product name(s)"
+      "evidence": "FAIL: failed: required ['run_readonly_sql']; forbidden []; called []; final SQL is missing; reply does not include all 1 expected text value(s); required ['run_readonly_sql']; forbidden []; called []; final reply is non-empty; final SQL is missing; reply does not include all 1 expected text value(s)"
     },
     {
       "id": "weather_out_of_scope",
@@ -510,7 +510,7 @@
       "final_sql": "SELECT COUNT(DISTINCT customer_id) AS repeat_customers FROM orders GROUP BY customer_id HAVING COUNT(*) > 1",
       "passed": false,
       "status": "FAIL",
-      "evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 100; reply does not include golden value 385; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 100; reply does not include golden value 385"
+      "evidence": "FAIL: failed: result mismatch: expected 1 row(s), received 385; reply does not include golden value 385; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; result mismatch: expected 1 row(s), received 385; reply does not include golden value 385"
     }
   ]
 }

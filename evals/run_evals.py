@@ -166,6 +166,7 @@ def evaluate_case(
             case["golden_sql"],
             final_sql,
             bool(case.get("require_order", False)),
+            bool(case.get("allow_extra_columns", False)),
         )
     add_check("sql_matches", sql_matches, sql_detail)
 
