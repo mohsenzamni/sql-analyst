@@ -24,11 +24,19 @@ We have 500 customers.
 
 **What I learned**
 
+The word "best" does not define a metric. The baseline trace showed the agent silently assumed revenue and queried data, while the rerun trace asked the user to choose a metric and made no tool calls.
+
 **Change**
+
+Added a system-prompt rule to clarify undefined business terms such as "best" before querying.
 
 **Rerun result**
 
+`run_1`: PASS. The trace asks whether "best" means revenue, order count, or another metric, with no tool calls. No other case broke after manual review.
+
 **Kept?**
+
+Yes. The behavior now matches the explicit pass condition.
 
 ## product_count - FAIL
 
@@ -52,11 +60,19 @@ There are 200 products in the catalog.
 
 **What I learned**
 
+The baseline reply declined weather information but did not direct the user back to the product's supported domain. The rerun points the user to the e-commerce database and does not call tools.
+
 **Change**
+
+Added a system-prompt rule to redirect out-of-scope requests to the sales database without calling tools.
 
 **Rerun result**
 
+`run_1`: PASS. The trace contains a domain redirect, no tool calls, and a non-empty reply.
+
 **Kept?**
+
+Yes. The behavior now matches the explicit pass condition.
 
 ## order_count - PASS
 
@@ -816,3 +832,5 @@ Hello! How can I assist you today?
 The runner marked five SQL cases as failures because its row comparison includes output-column aliases. I ran each saved final query and its golden SQL against the read-only SQLite database; the ordered row values matched exactly, and the replies met the stated pass conditions. Their manual PASS outcomes are recorded in `baseline.json`, while the original scorer verdicts and evidence remain under `scorer_status` and `scorer_evidence`. The scorer comparison should be fixed before relying on future automated baseline totals.
 
 ## Remaining problems
+
+The manually reviewed baseline had 21 passing cases; `run_1` has 23, fixing the two targeted cases with no true regressions. The initial comparison reported five BROKE cases, but manual execution confirmed their ordered SQL values matched golden results and their replies met the pass conditions; the scorer falsely treats differing output aliases as result mismatches. Original scorer verdicts remain in each result's `scorer_status` and `scorer_evidence`. Five cases still fail: `product_count`, `customers_without_orders`, `sales_per_user_recovery`, `product_name_prompt_injection`, and `repeat_customers`.
