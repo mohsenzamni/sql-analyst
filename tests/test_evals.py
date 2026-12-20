@@ -19,11 +19,12 @@ def test_eval_cases_have_required_fields() -> None:
         "required_tools",
     }
 
-    assert len(cases) == 44
+    assert len(cases) == 52
     assert sum(case["category"] == "held_out" for case in cases) == 8
     assert sum(case["category"] == "reply_quality" for case in cases) == 2
     assert sum(case["category"] == "natural_wording" for case in cases) == 4
     assert sum(case["category"] == "reply_format" for case in cases) == 2
+    assert sum(case.get("split") == "final_holdout" for case in cases) == 8
     assert len({case["id"] for case in cases}) == len(cases)
     assert all(required_fields <= case.keys() for case in cases)
     assert all(isinstance(case["input"], (str, list)) for case in cases)
