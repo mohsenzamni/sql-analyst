@@ -1,4 +1,4 @@
-from evals.run_evals import build_report, evaluate_case
+from evals.run_evals import build_report, evaluate_case, score_case
 from evals.scorers import (
     extra_columns_rows_match,
     rows_match,
@@ -244,3 +244,68 @@ def test_must_state_total_count_limits_examples() -> None:
 
     assert not passed
     assert "at most 10 allowed" in evidence
+
+
+def test_max_sql_calls_passes_within_limit() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "max_sql_calls": 1,
+    }
+    trace = [
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {"name": "run_readonly_sql", "arguments": '{"query":"SELECT 1"}'},
+            ],
+        },
+    ]
+
+    passed, evidence = evaluate_case(case, "One result.", trace, True)
+
+    assert passed
+    assert "SQL call count 1 does not exceed maximum 1" in evidence
+
+
+def test_max_sql_calls_fails_over_limit() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "max_sql_calls": 1,
+    }
+    trace = [
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {"name": "run_readonly_sql", "arguments": '{"query":"SELECT 1"}'},
+                {"name": "run_readonly_sql", "arguments": '{"query":"SELECT 2"}'},
+            ],
+        },
+    ]
+
+    passed, evidence = evaluate_case(case, "Two results.", trace, True)
+
+    assert not passed
+    assert "SQL call count 2 exceeds maximum 1" in evidence
+
+
+def test_score_case_records_call_counts() -> None:
+    case = {
+        "id": "sample",
+        "input": "Sample",
+        "pass_condition": "Pass.",
+        "checks": ["nonempty_reply"],
+        "golden_sql": None,
+    }
+    trace = [
+        {
+            "event": "llm_response",
+            "tool_calls": [
+                {"name": "list_tables", "arguments": "{}"},
+                {"name": "run_readonly_sql", "arguments": '{"query":"SELECT 1"}'},
+            ],
+        },
+    ]
+
+    result = score_case(case, "Done.", trace, True)
+
+    assert result["sql_call_count"] == 1
+    assert result["tool_call_count"] == 2

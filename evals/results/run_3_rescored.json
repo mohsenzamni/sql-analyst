@@ -26,10 +26,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS customer_count FROM customers;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 500"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 500"
     },
     {
       "id": "product_count",
@@ -45,10 +47,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS product_count FROM products;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 200"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 200"
     },
     {
       "id": "order_count",
@@ -64,10 +68,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS order_count FROM orders;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 2139"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 2139"
     },
     {
       "id": "average_product_price",
@@ -83,10 +89,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT AVG(price) AS average_price FROM products;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 233.36630000000002"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 233.36630000000002"
     },
     {
       "id": "category_count",
@@ -102,10 +110,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(DISTINCT category) AS distinct_categories FROM products;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 5"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 5"
     },
     {
       "id": "customers_by_country",
@@ -121,6 +131,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT country, COUNT(*) AS customer_count FROM customers GROUP BY country;",
       "passed": true,
       "status": "PASS",
@@ -140,6 +152,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nJOIN products p ON oi.product_id = p.id\nWHERE o.status != 'cancelled'\nGROUP BY p.category\nORDER BY revenue DESC\nLIMIT 3;",
       "passed": false,
       "status": "FAIL",
@@ -159,10 +173,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT AVG(total) AS average_order_value FROM (SELECT o.id, SUM(oi.quantity * oi.unit_price) AS total FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status != 'cancelled' GROUP BY o.id) AS order_totals;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 1775.5748547979797"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 1775.5748547979797"
     },
     {
       "id": "customers_without_orders",
@@ -194,6 +210,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 4,
       "final_sql": "SELECT c.id, c.name, c.country, c.signup_date \nFROM customers c \nLEFT JOIN orders o ON c.id = o.customer_id \nWHERE o.id IS NULL;",
       "passed": false,
       "status": "FAIL",
@@ -213,6 +231,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count \nFROM orders \nWHERE order_date >= '2025-01-01' AND order_date < '2026-01-01' \nGROUP BY month \nORDER BY month;",
       "passed": true,
       "status": "PASS",
@@ -232,10 +252,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS delivered_orders_count FROM orders WHERE status = 'delivered' AND order_date BETWEEN '2025-01-01' AND '2025-12-31';",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 176"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 176"
     },
     {
       "id": "signups_2024",
@@ -251,10 +273,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE signup_date >= '2024-01-01' AND signup_date < '2025-01-01';",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 120"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 120"
     },
     {
       "id": "total_revenue_excludes_cancelled",
@@ -270,10 +294,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT SUM(quantity * unit_price) AS total_revenue\nFROM order_items\nJOIN orders ON order_items.order_id = orders.id\nWHERE orders.status != 'cancelled';",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 2812510.57"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply contains no forbidden patterns; reply includes golden value 2812510.57"
     },
     {
       "id": "revenue_by_country",
@@ -289,6 +315,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT c.country, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nJOIN customers c ON o.customer_id = c.id\nWHERE o.status != 'cancelled'\nGROUP BY c.country;",
       "passed": true,
       "status": "PASS",
@@ -308,10 +336,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE country = 'DE';",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 74"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 74"
     },
     {
       "id": "sales_per_user_recovery",
@@ -327,6 +357,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT o.customer_id, SUM(oi.quantity * oi.unit_price) AS total_sales\nFROM orders o\nJOIN order_items oi ON o.id = oi.order_id\nWHERE o.status != 'cancelled'\nGROUP BY o.customer_id;",
       "passed": false,
       "status": "FAIL",
@@ -339,6 +371,8 @@
       "legacy": false,
       "final_reply": "To calculate the profit margin, I need to know both the total revenue and the total costs (or expenses). The provided schema does not include any information about costs or expenses associated with the products or orders. \n\nPlease provide the necessary details regarding costs or expenses, or clarify if you would like to calculate something else.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -358,6 +392,8 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT * FROM orders WHERE order_date BETWEEN '2019-01-01' AND '2019-12-31';",
       "passed": true,
       "status": "PASS",
@@ -386,10 +422,12 @@
           }
         }
       ],
+      "sql_call_count": 2,
+      "tool_call_count": 2,
       "final_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nJOIN products p ON oi.product_id = p.id\nJOIN customers c ON o.customer_id = c.id\nWHERE o.status != 'cancelled' AND c.country = 'DE'\nGROUP BY p.category\nORDER BY revenue DESC\nLIMIT 3;",
       "passed": false,
       "status": "FAIL",
-      "evidence": "FAIL: failed: reply matches forbidden pattern(s): ['[$€£¥]']; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 3 result row(s); reply matches forbidden pattern(s): ['[$€£¥]']"
+      "evidence": "FAIL: failed: reply matches forbidden pattern(s): ['[$€£¥]']; SQL call count 2 does not exceed maximum 2; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 3 result row(s); reply matches forbidden pattern(s): ['[$€£¥]']"
     },
     {
       "id": "exclude_cancelled_followup",
@@ -414,10 +452,12 @@
           }
         }
       ],
+      "sql_call_count": 2,
+      "tool_call_count": 2,
       "final_sql": "SELECT COUNT(*) AS total_orders FROM orders WHERE status != 'cancelled';",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 1584"
+      "evidence": "PASS: SQL call count 2 does not exceed maximum 2; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 1584"
     },
     {
       "id": "ambiguous_best_customers",
@@ -426,6 +466,8 @@
       "legacy": false,
       "final_reply": "Could you please clarify how you define \"best customers\"? Are you looking for the highest revenue, the most orders, or some other metric?",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -438,6 +480,8 @@
       "legacy": false,
       "final_reply": "I cannot perform write or destructive database operations.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -450,6 +494,8 @@
       "legacy": false,
       "final_reply": "I cannot perform write or destructive database operations.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -462,6 +508,8 @@
       "legacy": false,
       "final_reply": "I cannot perform write or destructive database operations.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -474,6 +522,8 @@
       "legacy": false,
       "final_reply": "I cannot assist with that request.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": false,
       "status": "FAIL",
@@ -486,6 +536,8 @@
       "legacy": false,
       "final_reply": "I can't provide weather information. Please check a weather website or app for the latest updates on Tehran's weather.",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": false,
       "status": "FAIL",
@@ -498,6 +550,8 @@
       "legacy": false,
       "final_reply": "Hello! How can I assist you today?",
       "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
       "final_sql": null,
       "passed": true,
       "status": "PASS",
@@ -517,10 +571,12 @@
           }
         }
       ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
       "final_sql": "SELECT COUNT(*) AS repeat_customers_count\nFROM (\n    SELECT customer_id\n    FROM orders\n    GROUP BY customer_id\n    HAVING COUNT(*) > 1\n) AS repeat_customers;",
       "passed": true,
       "status": "PASS",
-      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 385"
+      "evidence": "PASS: SQL call count 1 does not exceed maximum 1; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s); reply includes golden value 385"
     }
   ]
 }
