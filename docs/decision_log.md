@@ -849,7 +849,7 @@ The runner marked five baseline SQL cases and six `run_3` SQL cases as failures 
 
 ## Remaining problems
 
-`run_1` and `run_2` each have 24 manually reviewed passes after correcting alias-only false failures and verifying `repeat_customers`. `run_3` also has 24 after manual alias review; it was generated with a schema-discovery prompt change that was later reverted. `run_4` has 25 manually reviewed passes and 3 failures. Its six scorer-only SQL mismatches were manually checked against the read-only database and were caused only by output aliases. The remaining failures are `product_count` (unnecessary schema lookup), `customers_without_orders` (unnecessary schema lookup), and `sales_per_user_recovery` (no failed-query recovery sequence).
+`run_1` and `run_2` each have 24 manually reviewed passes after correcting alias-only false failures and verifying `repeat_customers`. `run_3` also has 24 after manual alias review; it was generated with a schema-discovery prompt change that was later reverted. `run_4` has 25 manually reviewed passes and 3 failures. `run_5` has 24 manually reviewed passes and 4 failures; four scorer-only SQL mismatches were checked against the read-only database and proved to be alias-only. Its run fixed `product_count`, but also failed `repeat_customers` and `weather_out_of_scope`, so the round-5 prompt addition was reverted. The remaining failures in the reviewed run are `customers_without_orders` (extra columns and unnecessary schema tools), `sales_per_user_recovery` (no failed-query recovery sequence), `repeat_customers` (incorrect grouped count), and `weather_out_of_scope` (no database redirect).
 
 ## Round 4 - quoted search text
 
@@ -862,3 +862,15 @@ The runner marked five baseline SQL cases and six `run_3` SQL cases as failures 
 **Kept?** Yes. The target behavior now passes, and manual comparison against `run_1` found no regressions.
 
 **Remaining failure evidence:** `product_count` returns 200 but calls `list_tables` before SQL; `customers_without_orders` returns the correct 70 customers and the required `id`/`name` columns but makes schema-discovery calls; `sales_per_user_recovery` returns the sales values but never produces the expected failed SQL attempt followed by schema discovery and recovery. The latter is an intentionally staged behavior in the design demo, not simply a SQL-result error.
+
+## Round 5 - direct count prompt
+
+**Diagnosis:** The `run_4` trace for `product_count` showed a correct SQL query and answer, but an unnecessary `list_tables` call despite the table being explicitly listed in the prompt schema.
+
+**Change:** Added one narrow prompt instruction to execute counts over one listed table without schema tools.
+
+**Rerun result:** `run_5` fixed `product_count`. Manual review confirmed four other scorer FAILs (`category_count`, `delivered_orders_2025`, `signups_2024`, `total_revenue_excludes_cancelled`) had identical ordered result values and correct replies; only output aliases differed. But `repeat_customers` returned 100 instead of 385 due to counting grouped rows separately, and `weather_out_of_scope` suggested a weather service without redirecting to the database. `customers_without_orders` still selected four columns instead of the two expected and called discovery tools. `sales_per_user_recovery` returned matching first 100 SQL rows but did not make an unsuccessful attempt, discover the schema, or recover as required. The reviewed result is 24 PASS / 4 FAIL; the raw scorer result is 20 PASS / 8 FAIL.
+
+**Kept?** No. Although the targeted case improved, two previously passing cases failed in this run. I reverted the prompt instruction rather than retain a net regression; the report and traces preserve the evaluated version and manual adjudications.
+
+**Next focus:** Fix the persistent `customers_without_orders` behavior with one instruction focused on selecting only requested columns and using the supplied schema for the known customer/order relationship. Keep `sales_per_user_recovery` separate because its pass condition demands a deliberately failed first query, which is not the same problem as producing correct SQL.

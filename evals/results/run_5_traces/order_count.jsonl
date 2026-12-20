@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "How many orders exist?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_Ve1jjIyRVEVhfU2Y7RQjJ1Gr", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS order_count FROM orders;\"}"}], "usage": {"prompt_tokens": 588, "completion_tokens": 24, "total_tokens": 612}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_Ve1jjIyRVEVhfU2Y7RQjJ1Gr", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) AS order_count FROM orders;\"}", "result": {"columns": ["order_count"], "rows": [{"order_count": 2139}], "row_count": 1, "capped": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"There are 2139 orders in total.\",\"sql_used\":\"SELECT COUNT(*) AS order_count FROM orders;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 653, "completion_tokens": 31, "total_tokens": 684}}
+{"event": "run_finished", "answer": {"answer": "There are 2139 orders in total.", "sql_used": "SELECT COUNT(*) AS order_count FROM orders;", "assumptions": []}}
