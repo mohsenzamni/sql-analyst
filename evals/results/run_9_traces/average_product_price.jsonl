@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "What is the average product price?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_dbqg1fsWdLlgUa5KqQufG7gj", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT AVG(price) AS average_price FROM products;\"}"}], "usage": {"prompt_tokens": 612, "completion_tokens": 25, "total_tokens": 637}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_dbqg1fsWdLlgUa5KqQufG7gj", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT AVG(price) AS average_price FROM products;\"}", "result": {"columns": ["average_price"], "rows": [{"average_price": 233.36630000000002}], "row_count": 1, "truncated": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"The average product price is 233.37.\",\"sql_used\":\"SELECT AVG(price) AS average_price FROM products;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 683, "completion_tokens": 33, "total_tokens": 716}}
+{"event": "run_finished", "answer": {"answer": "The average product price is 233.37.", "sql_used": "SELECT AVG(price) AS average_price FROM products;", "assumptions": []}}

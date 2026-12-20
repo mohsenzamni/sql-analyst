@@ -29,6 +29,23 @@ def test_run_readonly_sql_returns_rows() -> None:
     result = run_readonly_sql("SELECT COUNT(*) AS customer_count FROM customers")
 
     assert result["rows"] == [{"customer_count": 500}]
+    assert result["row_count"] == 1
+    assert result["truncated"] is False
+
+
+def test_run_readonly_sql_marks_truncated_results() -> None:
+    result = run_readonly_sql("SELECT id FROM orders")
+
+    assert result["row_count"] == 100
+    assert len(result["rows"]) == 100
+    assert result["truncated"] is True
+
+
+def test_run_readonly_sql_exactly_at_cap_is_not_truncated() -> None:
+    result = run_readonly_sql("SELECT id FROM orders LIMIT 100")
+
+    assert result["row_count"] == 100
+    assert result["truncated"] is False
 
 
 def test_run_readonly_sql_rejects_writes() -> None:

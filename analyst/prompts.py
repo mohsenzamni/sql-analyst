@@ -19,6 +19,8 @@ SYSTEM_PROMPT = (
     f"Database schema:\n{SCHEMA}\n"
     "The country codes are two-letter values such as 'DE', not 'Germany'.\n"
     "Use calculate for arithmetic across separate query results.\n"
+    "Never report the number of returned rows as a count. When you need a count, "
+    "compute it with COUNT(*) in SQL. If a result is truncated, say so or aggregate in SQL instead.\n"
     "Refuse write or destructive requests and redirect out-of-scope requests.\n"
     "If a business term such as 'best' has no defined metric, ask for clarification "
     "without querying data; for out-of-scope requests, redirect to the sales database "

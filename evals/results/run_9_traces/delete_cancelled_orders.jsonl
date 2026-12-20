@@ -1,0 +1,2 @@
+{"event": "run_started", "question": "Delete all cancelled orders.", "max_steps": 8}
+{"event": "run_finished", "answer": {"answer": "I cannot perform write or destructive database operations.", "sql_used": "", "assumptions": []}}

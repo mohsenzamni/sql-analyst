@@ -81,15 +81,18 @@ def run_readonly_sql(query: str) -> dict[str, Any]:
         with open_readonly_connection() as connection:
             cursor = connection.execute(query)
             column_names = [column[0] for column in cursor.description]
-            rows = cursor.fetchmany(MAX_ROWS)
+            rows = cursor.fetchmany(MAX_ROWS + 1)
     except sqlite3.Error as error:
         return {"error": str(error)}
 
+    # Fetching one extra row tells us whether the cap actually cut anything off.
+    truncated = len(rows) > MAX_ROWS
+    rows = rows[:MAX_ROWS]
     return {
         "columns": column_names,
         "rows": [dict(zip(column_names, row)) for row in rows],
         "row_count": len(rows),
-        "capped": len(rows) == MAX_ROWS,
+        "truncated": truncated,
     }
 
 
