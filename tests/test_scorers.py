@@ -103,7 +103,7 @@ def test_reply_required_terms_fail_when_a_term_is_missing() -> None:
 
 
 def test_mentions_result_checks_string_results_not_only_names() -> None:
-    golden_sql = "SELECT MIN(order_date) AS first_order_date FROM orders"
+    golden_sql = "SELECT name FROM products ORDER BY price DESC LIMIT 1"
     case = {
         "checks": ["mentions_result"],
         "golden_sql": golden_sql,
@@ -111,9 +111,26 @@ def test_mentions_result_checks_string_results_not_only_names() -> None:
 
     _, evidence = evaluate_case(
         case,
-        f'{{"answer":"The first order was placed on 2023-01-01.","sql_used":"{golden_sql}"}}',
+        f'{{"answer":"The most expensive product is Premium.","sql_used":"{golden_sql}"}}',
         [],
         True,
     )
 
     assert "reply includes all 1 expected text value(s)" in evidence
+
+
+def test_date_value_accepts_readable_date_format() -> None:
+    case = {
+        "checks": ["date_value"],
+        "golden_sql": "SELECT MIN(order_date) AS first_order_date FROM orders",
+    }
+
+    passed, evidence = evaluate_case(
+        case,
+        '{"answer":"The first order was placed on January 1, 2023."}',
+        [],
+        True,
+    )
+
+    assert passed
+    assert "reply includes all expected dates" in evidence

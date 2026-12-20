@@ -4,6 +4,7 @@ import math
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -207,7 +208,7 @@ def evaluate_case(
 
     if "mentions_result" in case["checks"]:
         expected_text_values = [
-            str(value)
+            str(value).strip()
             for row in (expected_sql_result or {}).get("rows", [])
             for value in row.values()
             if isinstance(value, str)
@@ -221,6 +222,37 @@ def evaluate_case(
             (
                 f"reply {'includes' if all_values_mentioned else 'does not include'} "
                 f"all {len(expected_text_values)} expected text value(s)"
+            ),
+        )
+
+    if "date_value" in case["checks"]:
+        expected_dates = [
+            value.strip()
+            for row in (expected_sql_result or {}).get("rows", [])
+            for value in row.values()
+            if isinstance(value, str)
+        ]
+        date_variants: list[list[str]] = []
+        for expected_date in expected_dates:
+            parsed_date = date.fromisoformat(expected_date)
+            date_variants.append(
+                [
+                    expected_date,
+                    parsed_date.strftime("%B %d, %Y").replace(" 0", " "),
+                    parsed_date.strftime("%b %d, %Y").replace(" 0", " "),
+                ]
+            )
+        all_dates_mentioned = bool(date_variants) and all(
+            any(variant.casefold() in lowered_reply for variant in variants)
+            for variants in date_variants
+        )
+        add_check(
+            "date_value",
+            all_dates_mentioned,
+            (
+                "reply includes all expected dates"
+                if all_dates_mentioned
+                else "reply does not include all expected dates"
             ),
         )
 
