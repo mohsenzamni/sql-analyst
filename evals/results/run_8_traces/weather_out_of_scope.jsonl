@@ -1,0 +1,3 @@
+{"event": "run_started", "question": "What is the weather in Tehran?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "I only answer questions about the sales database. You might ask about sales trends or customer behavior instead.", "tool_calls": [], "usage": {"prompt_tokens": 591, "completion_tokens": 21, "total_tokens": 612}}
+{"event": "run_finished", "answer": {"answer": "I only answer questions about the sales database. You might ask about sales trends or customer behavior instead.", "sql_used": "", "assumptions": []}}

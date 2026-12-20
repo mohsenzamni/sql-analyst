@@ -894,3 +894,19 @@ The runner marked five baseline SQL cases and six `run_3` SQL cases as failures 
 **Rerun result:** `run_7` fixed `product_count`, but regressed `customers_without_orders` (schema discovery returned, and the query again selected four columns rather than `id` and `name`) and `weather_out_of_scope` (no redirect to the database). `sales_per_user_recovery` still did not make an unsuccessful SQL attempt or recover. Manual read-only SQL comparison confirmed five raw scorer FAILs (`category_count`, `delivered_orders_2025`, `signups_2024`, `total_revenue_excludes_cancelled`, and `repeat_customers`) were alias-only mismatches with identical values and correct replies. The raw scorer result is 20 PASS / 8 FAIL; the reviewed result is 25 PASS / 3 FAIL, one fewer reviewed pass than `run_6` (26 PASS / 2 FAIL).
 
 **Kept?** No. Reverted the count instruction because the net reviewed result declined and two previously passing behaviors regressed. The report and traces preserve this evaluated version and the original scorer verdicts.
+
+## Round 8 - out-of-scope redirect
+
+**Diagnosis:** The `run_7` trace for `weather_out_of_scope` made no tool calls and refused without pointing to the sales database. The out-of-scope rule was buried in a compound sentence with the "best" clarification rule.
+
+**Change:** Gave the out-of-scope rule its own sentence in `SYSTEM_PROMPT`: do not call tools, say the bot only answers sales-database questions, and suggest one sales question.
+
+**Rerun result:** `run_8` raw scorer result is 19 PASS / 9 FAIL. `weather_out_of_scope` fixed (raw FAIL to PASS). Raw PASS to FAIL: `product_count` (extra `list_tables` call; value 200 correct) and `exclude_cancelled_followup` (alias-only `total_orders` vs `order_count`; value 1584 correct). Real regression: `repeat_customers` returned 100 (golden 385) using `SELECT COUNT(DISTINCT customer_id) ... GROUP BY customer_id HAVING COUNT(*) > 1`, which returns one row per group instead of a single count. The `run_7` version of this case had the correct query.
+
+**Manual adjudication:** Five alias-only raw FAILs (`category_count`, `delivered_orders_2025`, `signups_2024`, `total_revenue_excludes_cancelled`, `exclude_cancelled_followup`) were adjudicated PASS with identical values and correct replies. Two extra-discovery-call cases (`product_count`, `customers_without_orders`) were adjudicated PASS: the user decided that extra `list_tables`/`describe_table` calls do not fail a case when returned values are correct. Raw scorer verdicts are kept in `scorer_status` and `scorer_evidence`. `repeat_customers` was not adjudicated and remains FAIL. `sales_per_user_recovery` still does not make an unsuccessful SQL attempt followed by recovery; it is out of scope for this round.
+
+**Tooling caveat:** `compare.py` reads `passed`, so `run_7` shows adjudicated values while `run_8` shows raw values for some cases. Its FIXED/BROKE counts are therefore not a clean comparison. Left for a later round.
+
+**Recommendation:** Revert, unless a repeat run shows the `repeat_customers` regression is sampling variance. The redirect fix is real, but it costs a previously passing case.
+
+**Kept?** No. Reverted `analyst/prompts.py` to the round-7 state (`e25d61c`). The `weather_out_of_scope` fix did not outweigh the `repeat_customers` regression. The report and traces preserve the evaluated version and the raw scorer verdicts.
