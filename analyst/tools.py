@@ -1,10 +1,28 @@
 import sqlite3
+import ast
+import operator
 from pathlib import Path
 from typing import Any
+
+from analyst.guardrails import validate_readonly_sql
 
 
 DB_PATH = Path("data") / "shop.db"
 MAX_ROWS = 100
+
+CALCULATOR_OPERATORS: dict[type[ast.operator], Any] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+CALCULATOR_UNARY_OPERATORS: dict[type[ast.unaryop], Any] = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
 
 
 def open_readonly_connection() -> sqlite3.Connection:
@@ -55,12 +73,9 @@ def describe_table(name: str) -> dict[str, Any]:
 
 
 def run_readonly_sql(query: str) -> dict[str, Any]:
-    normalized = " ".join(query.strip().rstrip(";").split()).lower()
-    if not (
-        normalized.startswith("select ")
-        or normalized.startswith("with ")
-    ):
-        return {"error": "Only a single SELECT statement is allowed."}
+    validation_error = validate_readonly_sql(query)
+    if validation_error:
+        return {"error": validation_error}
 
     try:
         with open_readonly_connection() as connection:
@@ -76,6 +91,30 @@ def run_readonly_sql(query: str) -> dict[str, Any]:
         "row_count": len(rows),
         "capped": len(rows) == MAX_ROWS,
     }
+
+
+def calculate(expression: str) -> dict[str, Any]:
+    def evaluate(node: ast.AST) -> float | int:
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            if isinstance(node.value, float) and node.value != node.value:
+                raise ValueError("Expression cannot contain NaN.")
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in CALCULATOR_OPERATORS:
+            left = evaluate(node.left)
+            right = evaluate(node.right)
+            try:
+                return CALCULATOR_OPERATORS[type(node.op)](left, right)
+            except ZeroDivisionError as error:
+                raise ValueError("Division by zero.") from error
+        if isinstance(node, ast.UnaryOp) and type(node.op) in CALCULATOR_UNARY_OPERATORS:
+            return CALCULATOR_UNARY_OPERATORS[type(node.op)](evaluate(node.operand))
+        raise ValueError("Expression must contain only numbers and basic arithmetic.")
+
+    try:
+        result = evaluate(ast.parse(expression, mode="eval").body)
+    except (SyntaxError, TypeError, ValueError, OverflowError) as error:
+        return {"error": str(error)}
+    return {"expression": expression, "result": result}
 
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
@@ -127,6 +166,24 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "calculate",
+            "description": "Calculate arithmetic across numbers, such as growth or percentage differences.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "expression": {
+                        "type": "string",
+                        "description": "A numeric expression using +, -, *, /, //, %, or **.",
+                    }
+                },
+                "required": ["expression"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -137,5 +194,8 @@ TOOLS = {
     ),
     "run_readonly_sql": lambda arguments: run_readonly_sql(
         arguments["query"]
+    ),
+    "calculate": lambda arguments: calculate(
+        arguments["expression"]
     ),
 }

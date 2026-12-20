@@ -1,6 +1,6 @@
 import sqlite3
 
-from analyst.tools import describe_table, list_tables, run_readonly_sql
+from analyst.tools import calculate, describe_table, list_tables, run_readonly_sql
 
 
 def test_list_tables() -> None:
@@ -47,3 +47,23 @@ def test_readonly_connection_cannot_write() -> None:
         pass
     else:
         raise AssertionError("Read-only SQLite connection allowed a write")
+
+
+def test_calculate_handles_basic_arithmetic() -> None:
+    result = calculate("(120 - 100) / 100 * 100")
+
+    assert result["result"] == 20.0
+
+
+def test_calculate_rejects_non_arithmetic_expression() -> None:
+    result = calculate("__import__('os').getcwd()")
+
+    assert "error" in result
+
+
+def test_run_readonly_sql_rejects_multiple_statements() -> None:
+    result = run_readonly_sql(
+        "SELECT COUNT(*) FROM customers; DELETE FROM customers"
+    )
+
+    assert "error" in result

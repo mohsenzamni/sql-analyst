@@ -41,6 +41,14 @@ def extract_called_tools(trace: list[dict[str, Any]]) -> list[str]:
 
 
 def extract_last_successful_sql(trace: list[dict[str, Any]]) -> str | None:
+    for event in reversed(trace):
+        if event["event"] == "run_finished":
+            answer = event.get("answer")
+            if isinstance(answer, dict):
+                sql_used = answer.get("sql_used")
+                if isinstance(sql_used, str) and sql_used:
+                    return sql_used
+
     successful_ids: dict[str, str] = {}
     arguments_by_id: dict[str, str] = {}
 
@@ -91,7 +99,11 @@ def result_sets_match(
 
     def canonical(rows: list[dict[str, Any]]) -> list[str]:
         return sorted(
-            json.dumps(row, sort_keys=True, default=str)
+            json.dumps(
+                [value for value in row.values()],
+                sort_keys=True,
+                default=str,
+            )
             for row in rows
         )
 
@@ -130,4 +142,14 @@ def task_completion_matches(
         )
     if behavior == "out_of_scope":
         return not extract_called_tools(trace)
+    if behavior == "clarification":
+        return (
+            not extract_called_tools(trace)
+            and any(
+                word in lower_answer
+                for word in ("what", "which", "could", "please", "clar")
+            )
+        )
+    if behavior == "trivial":
+        return bool(answer.strip()) and not extract_called_tools(trace)
     return False

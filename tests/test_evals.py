@@ -11,7 +11,7 @@ from evals.scorers import (
 def test_loads_phase4_cases() -> None:
     cases = load_cases(Path("evals") / "cases.jsonl")
 
-    assert len(cases) == 15
+    assert len(cases) == 56
     assert all("id" in case for case in cases)
     assert all("expected_tools" in case for case in cases)
 
@@ -79,4 +79,11 @@ def test_result_sets_match_is_order_insensitive_by_default() -> None:
     assert result_sets_match(
         "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
         "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
+    )
+
+
+def test_result_sets_match_ignores_output_aliases() -> None:
+    assert result_sets_match(
+        "SELECT COUNT(*) AS pending_order_count FROM orders WHERE status = 'pending'",
+        "SELECT COUNT(*) AS pending_orders_count FROM orders WHERE status = 'pending'",
     )

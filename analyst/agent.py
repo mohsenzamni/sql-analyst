@@ -3,13 +3,48 @@ from pathlib import Path
 from typing import Any
 
 from openai import OpenAI
+from pydantic import BaseModel, Field, ValidationError
 
+from analyst.guardrails import check_user_input
 from analyst.prompts import SYSTEM_PROMPT
 from analyst.tools import TOOL_DEFINITIONS, TOOLS
 
 
 MAX_STEPS = 8
 TRACE_PATH = Path("traces") / "agent.jsonl"
+MAX_HISTORY_MESSAGES = 12
+
+
+class FinalAnswer(BaseModel):
+    answer: str
+    sql_used: str = ""
+    assumptions: list[str] = Field(default_factory=list)
+
+
+def parse_final_answer(content: str | None, sql_used: str | None) -> FinalAnswer:
+    if content:
+        try:
+            stripped = content.strip()
+            if stripped.startswith("```"):
+                stripped = stripped.strip("`")
+                if stripped.lower().startswith("json"):
+                    stripped = stripped[4:].strip()
+            parsed = json.loads(stripped)
+            if not isinstance(parsed, dict):
+                raise ValueError("Final answer must be a JSON object.")
+            if not isinstance(parsed.get("answer"), str):
+                parsed["answer"] = json.dumps(
+                    parsed.get("answer"),
+                    ensure_ascii=False,
+                )
+            return FinalAnswer.model_validate(parsed)
+        except (json.JSONDecodeError, ValidationError, ValueError):
+            pass
+    return FinalAnswer(
+        answer=content or "I could not produce an answer.",
+        sql_used=sql_used or "",
+        assumptions=[],
+    )
 
 
 def usage_as_dict(usage: Any) -> dict[str, Any]:
@@ -36,9 +71,37 @@ def run_agent(
     question: str,
     max_steps: int = MAX_STEPS,
     trace_path: Path = TRACE_PATH,
+    history: list[dict[str, str]] | None = None,
 ) -> str:
+    guardrail_error = check_user_input(question)
+    if guardrail_error:
+        final_answer = FinalAnswer(answer=guardrail_error, sql_used="", assumptions=[])
+        answer_json = final_answer.model_dump_json()
+        append_trace(
+            {"event": "run_started", "question": question, "max_steps": max_steps},
+            trace_path,
+        )
+        append_trace(
+            {"event": "run_finished", "answer": final_answer.model_dump()},
+            trace_path,
+        )
+        if history is not None:
+            history.extend(
+                [
+                    {"role": "user", "content": question},
+                    {"role": "assistant", "content": answer_json},
+                ]
+            )
+        return answer_json
+
+    if history is None:
+        history_messages: list[dict[str, str]] = []
+    else:
+        history_messages = history
+
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
+        *history_messages[-MAX_HISTORY_MESSAGES:],
         {"role": "user", "content": question},
     ]
 
@@ -46,6 +109,7 @@ def run_agent(
         {"event": "run_started", "question": question, "max_steps": max_steps},
         trace_path,
     )
+    successful_sql: str | None = None
 
     for step in range(max_steps):
         response = client.chat.completions.create(
@@ -76,11 +140,22 @@ def run_agent(
         )
 
         if not tool_calls:
+            final_answer = parse_final_answer(message.content, successful_sql)
+            if not final_answer.sql_used:
+                final_answer.sql_used = successful_sql or ""
+            answer_json = final_answer.model_dump_json()
             append_trace(
-                {"event": "run_finished", "answer": message.content},
+                {"event": "run_finished", "answer": final_answer.model_dump()},
                 trace_path,
             )
-            return message.content or ""
+            if history is not None:
+                history.extend(
+                    [
+                        {"role": "user", "content": question},
+                        {"role": "assistant", "content": answer_json},
+                    ]
+                )
+            return answer_json
 
         assistant_tool_calls = [
             {
@@ -118,6 +193,8 @@ def run_agent(
                         tool_result = tool(arguments)
                     except (KeyError, TypeError, ValueError) as error:
                         tool_result = {"error": f"Invalid tool arguments: {error}"}
+                    if tool_name == "run_readonly_sql" and "error" not in tool_result:
+                        successful_sql = arguments.get("query")
 
             append_trace(
                 {
@@ -142,4 +219,17 @@ def run_agent(
         {"event": "step_limit_reached", "max_steps": max_steps},
         trace_path,
     )
-    return "I could not complete the answer within the step limit."
+    final_answer = FinalAnswer(
+        answer="I could not complete the answer within the step limit.",
+        sql_used=successful_sql or "",
+        assumptions=[],
+    )
+    answer_json = final_answer.model_dump_json()
+    if history is not None:
+        history.extend(
+            [
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": answer_json},
+            ]
+        )
+    return answer_json

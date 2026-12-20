@@ -61,12 +61,25 @@ def main() -> None:
     for case in cases:
         trace_path = trace_dir / f"{case['id']}.jsonl"
         trace_path.unlink(missing_ok=True)
-        answer = run_agent(
-            client,
-            model,
-            case["question"],
-            trace_path=trace_path,
-        )
+        question = case["question"]
+        history: list[dict[str, str]] = []
+        if isinstance(question, list):
+            answer = ""
+            for turn in question:
+                answer = run_agent(
+                    client,
+                    model,
+                    turn,
+                    trace_path=trace_path,
+                    history=history,
+                )
+        else:
+            answer = run_agent(
+                client,
+                model,
+                question,
+                trace_path=trace_path,
+            )
         trace = read_trace(trace_path)
         golden_sql = case.get("golden_sql")
         agent_sql = extract_last_successful_sql(trace)

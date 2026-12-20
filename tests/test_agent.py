@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from analyst.agent import run_agent
+from analyst.agent import parse_final_answer, run_agent
 
 
 class FakeCompletions:
@@ -101,7 +101,10 @@ def test_agent_recovers_from_tool_error(
         trace_path=tmp_path / "agent.jsonl",
     )
 
-    assert answer == "There are 500 customers."
+    answer_data = json.loads(answer)
+    assert answer_data["answer"] == "There are 500 customers."
+    assert answer_data["assumptions"] == []
+    assert answer_data["sql_used"] == "SELECT COUNT(*) AS customer_count FROM customers"
     assert len(calls) == 2
     assert client.chat.completions.calls == 3
 
@@ -119,9 +122,23 @@ def test_agent_stops_at_step_limit(tmp_path: Path) -> None:
         trace_path=tmp_path / "agent.jsonl",
     )
 
-    assert answer == "I could not complete the answer within the step limit."
+    answer_data = json.loads(answer)
+    assert answer_data["answer"] == "I could not complete the answer within the step limit."
     trace_events = [
         json.loads(line)
         for line in (tmp_path / "agent.jsonl").read_text().splitlines()
     ]
     assert trace_events[-1]["event"] == "step_limit_reached"
+
+
+def test_parse_final_answer_normalizes_markdown_and_number() -> None:
+    answer = parse_final_answer(
+        "```json\n"
+        '{"answer": 500, "sql_used": "SELECT COUNT(*) FROM customers", '
+        '"assumptions": []}\n'
+        "```",
+        None,
+    )
+
+    assert answer.answer == "500"
+    assert answer.sql_used == "SELECT COUNT(*) FROM customers"
