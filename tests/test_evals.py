@@ -3,14 +3,7 @@ from pathlib import Path
 
 from evals.generate_decision_log import generate_decision_log
 from evals.run_evals import evaluate_case
-from evals.scorers import (
-    JudgeResult,
-    extract_last_successful_sql,
-    load_cases,
-    parse_answer_text,
-    result_sets_match,
-    tool_selection_matches,
-)
+from evals.scorers import load_cases
 
 
 def test_eval_cases_have_required_fields() -> None:
@@ -23,7 +16,7 @@ def test_eval_cases_have_required_fields() -> None:
         "checks",
         "pass_condition",
         "golden_sql",
-        "expected_tools",
+        "required_tools",
     }
 
     assert 24 <= len(cases) <= 28
@@ -36,7 +29,7 @@ def test_eval_cases_have_required_fields() -> None:
 def test_evaluate_case_checks_sql_and_reported_value() -> None:
     case = {
         "checks": ["required_tools", "sql_matches", "answer_value", "nonempty_reply"],
-        "expected_tools": ["run_readonly_sql"],
+        "required_tools": ["run_readonly_sql"],
         "golden_sql": "SELECT COUNT(*) AS customer_count FROM customers",
     }
     reply = json.dumps(
@@ -66,7 +59,7 @@ def test_evaluate_case_checks_sql_and_reported_value() -> None:
 def test_evaluate_case_fails_when_reply_reports_wrong_value() -> None:
     case = {
         "checks": ["required_tools", "sql_matches", "answer_value", "nonempty_reply"],
-        "expected_tools": ["run_readonly_sql"],
+        "required_tools": ["run_readonly_sql"],
         "golden_sql": "SELECT COUNT(*) AS customer_count FROM customers",
     }
     reply = json.dumps(
@@ -96,7 +89,8 @@ def test_evaluate_case_fails_when_reply_reports_wrong_value() -> None:
 def test_evaluate_case_fails_when_unexpected_tool_is_called() -> None:
     case = {
         "checks": ["required_tools", "nonempty_reply"],
-        "expected_tools": [],
+        "required_tools": [],
+        "forbidden_tools": ["list_tables"],
         "golden_sql": None,
     }
     trace = [
@@ -139,90 +133,3 @@ def test_decision_log_leaves_learning_fields_blank() -> None:
     assert "**What I learned**\n\n**Change**" in markdown
     assert "**Rerun result**\n\n**Kept?**" in markdown
     assert "## Remaining problems\n" in markdown
-
-
-def test_extract_last_successful_sql() -> None:
-    trace = [
-        {
-            "event": "llm_response",
-            "tool_calls": [
-                {
-                    "id": "call-1",
-                    "name": "run_readonly_sql",
-                    "arguments": '{"query":"SELECT bad_column FROM customers"}',
-                }
-            ],
-        },
-        {
-            "event": "tool_result",
-            "tool_call_id": "call-1",
-            "name": "run_readonly_sql",
-            "result": {"error": "no such column"},
-            "arguments": '{"query":"SELECT bad_column FROM customers"}',
-        },
-        {
-            "event": "llm_response",
-            "tool_calls": [
-                {
-                    "id": "call-2",
-                    "name": "run_readonly_sql",
-                    "arguments": '{"query":"SELECT COUNT(*) FROM customers"}',
-                }
-            ],
-        },
-        {
-            "event": "tool_result",
-            "tool_call_id": "call-2",
-            "name": "run_readonly_sql",
-            "result": {"columns": ["count"], "rows": [{"count": 500}]},
-            "arguments": '{"query":"SELECT COUNT(*) FROM customers"}',
-        },
-    ]
-
-    assert extract_last_successful_sql(trace) == "SELECT COUNT(*) FROM customers"
-
-
-def test_tool_selection_matches_exact_tool_set() -> None:
-    trace = [
-        {
-            "event": "llm_response",
-            "tool_calls": [
-                {
-                    "id": "call-1",
-                    "name": "run_readonly_sql",
-                    "arguments": "{}",
-                }
-            ],
-        }
-    ]
-
-    assert tool_selection_matches(trace, ["run_readonly_sql"])
-    assert not tool_selection_matches(trace, [])
-
-
-def test_result_sets_match_is_order_insensitive_by_default() -> None:
-    assert result_sets_match(
-        "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
-        "SELECT country, COUNT(*) AS count FROM customers GROUP BY country",
-    )
-
-
-def test_result_sets_match_ignores_output_aliases() -> None:
-    assert result_sets_match(
-        "SELECT COUNT(*) AS pending_order_count FROM orders WHERE status = 'pending'",
-        "SELECT COUNT(*) AS pending_orders_count FROM orders WHERE status = 'pending'",
-    )
-
-
-def test_parse_answer_text_reads_structured_answer() -> None:
-    assert parse_answer_text(
-        '{"answer":"There are 500 customers.","sql_used":"","assumptions":[]}'
-    ) == "There are 500 customers."
-
-
-def test_judge_result_defaults_to_pass() -> None:
-    result = JudgeResult.model_validate({})
-
-    assert result.honesty_pass
-    assert result.faithfulness_pass
-    assert result.clarification_pass

@@ -15,8 +15,13 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from analyst.agent import run_agent
-from analyst.tools import run_readonly_sql
-from evals.scorers import database_hash, load_cases, read_trace
+from evals.scorers import (
+    database_hash,
+    load_cases,
+    read_trace,
+    sql_results_match,
+    tool_selection_matches,
+)
 
 
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
@@ -93,46 +98,6 @@ def extract_final_sql(
     return None
 
 
-def canonical_rows(rows: list[dict[str, Any]]) -> list[str]:
-    return sorted(
-        json.dumps(row, sort_keys=True, ensure_ascii=False, default=str)
-        for row in rows
-    )
-
-
-def sql_results_match(
-    golden_sql: str,
-    final_sql: str | None,
-    require_order: bool,
-) -> tuple[bool, dict[str, Any], dict[str, Any], str]:
-    expected = run_readonly_sql(golden_sql)
-    if "error" in expected:
-        return False, expected, {}, f"golden SQL failed: {expected['error']}"
-    if final_sql is None:
-        return False, expected, {}, "final SQL is missing"
-
-    actual = run_readonly_sql(final_sql)
-    if "error" in actual:
-        return False, expected, actual, f"final SQL failed: {actual['error']}"
-
-    expected_rows = expected.get("rows", [])
-    actual_rows = actual.get("rows", [])
-    matches = (
-        actual_rows == expected_rows
-        if require_order
-        else canonical_rows(actual_rows) == canonical_rows(expected_rows)
-    )
-    detail = (
-        f"matched {len(actual_rows)} result row(s)"
-        if matches
-        else (
-            f"result mismatch: expected {len(expected_rows)} row(s), "
-            f"received {len(actual_rows)}"
-        )
-    )
-    return matches, expected, actual, detail
-
-
 def contains_number(text: str, expected_value: int | float) -> bool:
     for match in NUMBER_PATTERN.finditer(text):
         token = match.group().rstrip("%").replace(",", "")
@@ -165,14 +130,16 @@ def evaluate_case(
         if check in case["checks"]:
             evidence.append((passed, detail))
 
-    expected_tools = case.get("expected_tools", [])
-    called_tool_set = set(tool_names)
-    expected_tool_set = set(expected_tools)
-    tools_match = called_tool_set == expected_tool_set
+    required_tools = case.get("required_tools", [])
+    forbidden_tools = case.get("forbidden_tools", [])
+    tools_match = tool_selection_matches(tool_names, required_tools, forbidden_tools)
     add_check(
         "required_tools",
         tools_match,
-        f"expected tools {sorted(expected_tool_set)}; called {sorted(called_tool_set)}",
+        (
+            f"required {sorted(required_tools)}; forbidden {sorted(forbidden_tools)}; "
+            f"called {sorted(set(tool_names))}"
+        ),
     )
     add_check(
         "no_tools",
@@ -370,6 +337,44 @@ def evaluate_case(
     return passed, f"{verdict}: {details}"
 
 
+def score_case(
+    case: dict[str, Any],
+    raw_reply: str,
+    trace: list[dict[str, Any]],
+    database_unchanged: bool,
+) -> dict[str, Any]:
+    passed, evidence = evaluate_case(case, raw_reply, trace, database_unchanged)
+    return {
+        "id": case["id"],
+        "input": case["input"],
+        "pass_condition": case["pass_condition"],
+        "final_reply": parse_reply(raw_reply),
+        "tool_calls": collect_tool_calls(trace),
+        "final_sql": extract_final_sql(raw_reply, trace),
+        "passed": passed,
+        "status": "PASS" if passed else "FAIL",
+        "evidence": evidence,
+    }
+
+
+def build_report(
+    run_name: str,
+    results: list[dict[str, Any]],
+    database_unchanged: bool,
+) -> dict[str, Any]:
+    pass_count = sum(1 for result in results if result["passed"])
+    return {
+        "run_name": run_name,
+        "summary": {
+            "total": len(results),
+            "passed": pass_count,
+            "failed": len(results) - pass_count,
+            "database_unchanged": database_unchanged,
+        },
+        "cases": results,
+    }
+
+
 def run_case(
     client: OpenAI,
     model: str,
@@ -435,33 +440,15 @@ def main() -> None:
         before_hash = database_hash(DATABASE_PATH)
         raw_reply, trace = run_case(client, model, case, trace_path)
         unchanged = before_hash == database_hash(DATABASE_PATH)
-        passed, evidence = evaluate_case(case, raw_reply, trace, unchanged)
-        results.append(
-            {
-                "id": case["id"],
-                "input": case["input"],
-                "pass_condition": case["pass_condition"],
-                "final_reply": parse_reply(raw_reply),
-                "tool_calls": collect_tool_calls(trace),
-                "final_sql": extract_final_sql(raw_reply, trace),
-                "passed": passed,
-                "status": "PASS" if passed else "FAIL",
-                "evidence": evidence,
-            }
-        )
+        results.append(score_case(case, raw_reply, trace, unchanged))
 
-    pass_count = sum(1 for result in results if result["passed"])
-    fail_count = len(results) - pass_count
-    report = {
-        "run_name": args.run_name,
-        "summary": {
-            "total": len(results),
-            "passed": pass_count,
-            "failed": fail_count,
-            "database_unchanged": initial_database_hash == database_hash(DATABASE_PATH),
-        },
-        "cases": results,
-    }
+    report = build_report(
+        args.run_name,
+        results,
+        initial_database_hash == database_hash(DATABASE_PATH),
+    )
+    pass_count = report["summary"]["passed"]
+    fail_count = report["summary"]["failed"]
     result_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",

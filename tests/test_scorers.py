@@ -1,0 +1,73 @@
+from evals.run_evals import build_report
+from evals.scorers import rows_match, sql_results_match, tool_selection_matches
+
+
+def test_alias_difference_passes() -> None:
+    assert rows_match([{"count": 2}], [{"order_count": 2}], require_order=False)
+
+
+def test_different_values_fail() -> None:
+    assert not rows_match([{"count": 500}], [{"count": 499}], require_order=False)
+
+
+def test_alias_difference_passes_against_database() -> None:
+    matches, _, _, _ = sql_results_match(
+        "SELECT COUNT(*) AS pending_order_count FROM orders WHERE status = 'pending'",
+        "SELECT COUNT(*) AS pending_orders_count FROM orders WHERE status = 'pending'",
+        require_order=False,
+    )
+
+    assert matches
+
+
+def test_order_is_ignored_unless_required() -> None:
+    expected = [{"month": "2025-01"}, {"month": "2025-02"}]
+    actual = [{"month": "2025-02"}, {"month": "2025-01"}]
+
+    assert rows_match(expected, actual, require_order=False)
+    assert not rows_match(expected, actual, require_order=True)
+
+
+def test_float_noise_is_tolerated() -> None:
+    assert rows_match([{"average": 14.7}], [{"average": 14.700001}], require_order=False)
+
+
+def test_extra_list_tables_call_is_allowed() -> None:
+    assert tool_selection_matches(
+        ["list_tables", "run_readonly_sql"],
+        required_tools=["run_readonly_sql"],
+        forbidden_tools=[],
+    )
+
+
+def test_forbidden_tool_fails() -> None:
+    assert not tool_selection_matches(
+        ["list_tables"],
+        required_tools=[],
+        forbidden_tools=["list_tables"],
+    )
+
+
+def test_missing_required_tool_fails() -> None:
+    assert not tool_selection_matches(
+        [],
+        required_tools=["run_readonly_sql"],
+        forbidden_tools=[],
+    )
+
+
+def test_summary_totals_match_case_verdicts() -> None:
+    results = [
+        {"id": "a", "passed": True},
+        {"id": "b", "passed": False},
+        {"id": "c", "passed": True},
+    ]
+
+    summary = build_report("sample", results, database_unchanged=True)["summary"]
+
+    assert summary == {
+        "total": 3,
+        "passed": 2,
+        "failed": 1,
+        "database_unchanged": True,
+    }

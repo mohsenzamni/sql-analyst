@@ -36,13 +36,14 @@ def main() -> None:
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         parser.error(str(error))
 
-    if set(earlier) != set(later):
-        parser.error("runs have different case IDs; compare runs from the same eval suite.")
+    shared_ids = [case_id for case_id in earlier if case_id in later]
+    only_earlier = [case_id for case_id in earlier if case_id not in later]
+    only_later = [case_id for case_id in later if case_id not in earlier]
 
     counts = {"FIXED": 0, "BROKE": 0, "STILL_PASS": 0, "STILL_FAIL": 0}
     print(f"{'Case':<34} {'Change':<12}")
     print("-" * 48)
-    for case_id in earlier:
+    for case_id in shared_ids:
         was_passed = earlier[case_id]
         is_passed = later[case_id]
         if not was_passed and is_passed:
@@ -55,11 +56,16 @@ def main() -> None:
             status = "STILL_FAIL"
         counts[status] += 1
         print(f"{case_id:<34} {status:<12}")
+    for case_id in only_earlier:
+        print(f"{case_id:<34} {'ONLY_EARLIER':<12}")
+    for case_id in only_later:
+        print(f"{case_id:<34} {'ONLY_LATER':<12}")
 
     print("-" * 48)
     print(
         "Summary: "
         + " | ".join(f"{status}: {count}" for status, count in counts.items())
+        + f" | ONLY_EARLIER: {len(only_earlier)} | ONLY_LATER: {len(only_later)}"
     )
 
 
