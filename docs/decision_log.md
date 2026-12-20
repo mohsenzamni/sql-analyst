@@ -884,3 +884,13 @@ The runner marked five baseline SQL cases and six `run_3` SQL cases as failures 
 **Rerun result:** `run_6` fixed `customers_without_orders`: the trace calls only `run_readonly_sql`, selects exactly `id` and `name`, and returns all 70 ordered rows matching golden SQL. It also fixed `weather_out_of_scope` compared with `run_5`. Manual review confirmed six raw scorer FAILs (`category_count`, `delivered_orders_2025`, `signups_2024`, `total_revenue_excludes_cancelled`, `exclude_cancelled_followup`, and `repeat_customers`) were alias-only mismatches with identical ordered values and correct replies. The raw scorer result is 20 PASS / 8 FAIL; the reviewed result is 26 PASS / 2 FAIL. The remaining failures are `product_count`, which added `describe_table` despite the known schema, and `sales_per_user_recovery`, which still has no failed-query/recovery sequence.
 
 **Recommendation:** Revert. The target fixed, but the change also caused a new tool-selection regression in `product_count`; the existing sales recovery behavior remains intentionally separate and unchanged.
+
+## Round 7 - direct single-table count
+
+**Diagnosis:** The `run_6` trace for `product_count` called `describe_table` before a correct count query, despite `products` being listed in the supplied schema.
+
+**Change:** Added one prompt instruction to execute straightforward counts of a listed table directly without schema tools.
+
+**Rerun result:** `run_7` fixed `product_count`, but regressed `customers_without_orders` (schema discovery returned, and the query again selected four columns rather than `id` and `name`) and `weather_out_of_scope` (no redirect to the database). `sales_per_user_recovery` still did not make an unsuccessful SQL attempt or recover. Manual read-only SQL comparison confirmed five raw scorer FAILs (`category_count`, `delivered_orders_2025`, `signups_2024`, `total_revenue_excludes_cancelled`, and `repeat_customers`) were alias-only mismatches with identical values and correct replies. The raw scorer result is 20 PASS / 8 FAIL; the reviewed result is 25 PASS / 3 FAIL, one fewer reviewed pass than `run_6` (26 PASS / 2 FAIL).
+
+**Kept?** No. Reverted the count instruction because the net reviewed result declined and two previously passing behaviors regressed. The report and traces preserve this evaluated version and the original scorer verdicts.
