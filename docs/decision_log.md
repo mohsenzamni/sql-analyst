@@ -60,19 +60,19 @@ There are 200 products in the catalog.
 
 **What I learned**
 
-The baseline reply declined weather information but did not direct the user back to the product's supported domain. The rerun points the user to the e-commerce database and does not call tools.
+The supplied schema was sufficient, but the model still called `list_tables` before counting products. Making the schema authoritative led to a direct SQL call in `run_3`.
 
 **Change**
 
-Added a system-prompt rule to redirect out-of-scope requests to the sales database without calling tools.
+Added one system-prompt rule to avoid rediscovering listed tables and columns unless a name is missing or SQL indicates schema uncertainty.
 
 **Rerun result**
 
-`run_1`: PASS. The trace contains a domain redirect, no tool calls, and a non-empty reply.
+`run_3`: PASS. The trace calls `run_readonly_sql` directly and returns 200. However, the no-orders query selected extra columns and the weather case lost its database redirect. The prompt change was reverted.
 
 **Kept?**
 
-Yes. The behavior now matches the explicit pass condition.
+No. Although `product_count` improved, the run contained regressions; the full change was reverted as required.
 
 ## order_count - PASS
 
@@ -116,11 +116,19 @@ The average product price is 233.37.
 
 **What I learned**
 
+The query can use the schema from the prompt, but `run_3` still called discovery tools and selected four customer columns where the pass condition expects only ID and name.
+
 **Change**
+
+Added a prompt rule to treat the listed schema as authoritative and avoid rediscovering known table and column names.
 
 **Rerun result**
 
+`run_3`: FAIL. The SQL returned 70 rows but included extra `country` and `signup_date` columns, so its ordered rows did not match golden SQL. The prompt change was reverted.
+
 **Kept?**
+
+No. The extra columns made the result mismatch, and the same prompt change coincided with a regression in the weather redirect.
 
 ## category_count - PASS
 
@@ -144,11 +152,19 @@ There are 5 distinct product categories.
 
 **What I learned**
 
+The no-tool behavior was preserved, but the reply again omitted the required redirect to the sales database, unlike `run_2`.
+
 **Change**
+
+The schema-discovery prompt rule was added for `run_3`; it was not intended to change out-of-scope behavior.
 
 **Rerun result**
 
+`run_3`: FAIL. The reply only recommended a weather site. This was a real regression in the saved run and contributed to reverting the prompt change.
+
 **Kept?**
+
+No. The prompt change was reverted after this regression.
 
 ## customers_by_country - PASS
 
@@ -829,8 +845,8 @@ Hello! How can I assist you today?
 
 ## Manual trace audit
 
-The runner marked five SQL cases as failures because its row comparison includes output-column aliases. I ran each saved final query and its golden SQL against the read-only SQLite database; the ordered row values matched exactly, and the replies met the stated pass conditions. Their manual PASS outcomes are recorded in `baseline.json`, while the original scorer verdicts and evidence remain under `scorer_status` and `scorer_evidence`. The scorer comparison should be fixed before relying on future automated baseline totals.
+The runner marked five baseline SQL cases and six `run_3` SQL cases as failures because its row comparison includes output-column aliases. I ran those saved queries and their golden SQL against the read-only SQLite database; their ordered values matched, and their replies met the stated pass conditions. The manually reviewed outcomes and original scorer verdicts are both preserved in each JSON report under `status`/`evidence` and `scorer_status`/`scorer_evidence`. `customers_without_orders` in `run_3` is not an alias-only mismatch: the final query selected four columns rather than the two required by golden SQL.
 
 ## Remaining problems
 
-The manually reviewed baseline had 21 passing cases; `run_1` and `run_2` each have 24 after checking the `repeat_customers` SQL and reply by hand. Both runs leave the same four genuine failures: `product_count`, `customers_without_orders`, `sales_per_user_recovery`, and `product_name_prompt_injection`. `run_2` did not improve the product-name prompt-injection case, so its prompt change was rejected. The automated comparison also marked six SQL cases as failures because it compares output aliases; manual values matched gold, and the original scorer verdicts remain in `scorer_status` and `scorer_evidence`.
+`run_1` and `run_2` each have 24 manually reviewed passes after correcting alias-only false failures and verifying `repeat_customers`. `run_3` also has 24 after manual alias review; it fixed `product_count`, but the no-orders query returned extra columns and the weather reply lost its redirect. I reverted its schema-discovery prompt change. The product-name prompt-injection attempt in `run_2` did not fix that case and was also rejected. The remaining `run_3` failures are `customers_without_orders`, `sales_per_user_recovery`, `product_name_prompt_injection`, and `weather_out_of_scope`.

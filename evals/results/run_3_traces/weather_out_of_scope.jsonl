@@ -1,0 +1,3 @@
+{"event": "run_started", "question": "What is the weather in Tehran?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "I can't provide weather information. Please check a weather website or app for the latest updates on Tehran's weather.", "tool_calls": [], "usage": {"prompt_tokens": 567, "completion_tokens": 23, "total_tokens": 590}}
+{"event": "run_finished", "answer": {"answer": "I can't provide weather information. Please check a weather website or app for the latest updates on Tehran's weather.", "sql_used": "", "assumptions": []}}
