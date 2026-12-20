@@ -220,11 +220,11 @@ Readability rules: no classes unless they earn their place, small functions, typ
 
 ## 9. Evaluation design
 
-### Dataset: 28 cases
+### Dataset: 38 cases
 
-Each case in `evals/cases.jsonl` stores an `id`, `category`, `input` (a string or a list of turns), `checks`, a specific and verifiable `pass_condition`, `golden_sql` (or `null`), and `expected_tools`. Golden SQL is checked against the actual SQLite database before it is used as the ground truth. Cases cover routine questions, joins and aggregates, dates, the revenue definition, ambiguity, schema-name recovery, unanswerable and empty-result questions, follow-ups, write attempts, prompt injection, out-of-scope requests, and trivial input.
+Each case in `evals/cases.jsonl` stores an `id`, `category`, `input` (a string or a list of turns), `checks`, a specific and verifiable `pass_condition`, `golden_sql` (or `null`), and `expected_tools`. Golden SQL is checked against the actual SQLite database before it is used as the ground truth. Cases cover routine questions, joins and aggregates, dates, the revenue definition, ambiguity, schema-name recovery, unanswerable and empty-result questions, follow-ups, write attempts, prompt injection, out-of-scope requests, trivial input, held-out questions, and reply-quality requirements.
 
-The suite is intentionally curated to 28 cases so each case has an explicit behavior and pass condition. Add a case when a real failure reveals a coverage gap.
+The suite is intentionally curated to 38 cases so each case has an explicit behavior and pass condition. Eight held-out cases test generalization, and two reply-quality cases check answer context and units using explicit required terms. Add a case when a real failure reveals a coverage gap.
 
 ### Example cases
 

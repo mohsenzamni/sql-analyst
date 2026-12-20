@@ -206,20 +206,37 @@ def evaluate_case(
         )
 
     if "mentions_result" in case["checks"]:
-        expected_names = [
-            str(row["name"])
+        expected_text_values = [
+            str(value)
             for row in (expected_sql_result or {}).get("rows", [])
-            if "name" in row
+            for value in row.values()
+            if isinstance(value, str)
         ]
-        all_names_mentioned = bool(expected_names) and all(
-            name.casefold() in lowered_reply for name in expected_names
+        all_values_mentioned = bool(expected_text_values) and all(
+            value.casefold() in lowered_reply for value in expected_text_values
         )
         add_check(
             "mentions_result",
-            all_names_mentioned,
+            all_values_mentioned,
             (
-                f"reply {'includes' if all_names_mentioned else 'does not include'} "
-                f"all {len(expected_names)} expected product name(s)"
+                f"reply {'includes' if all_values_mentioned else 'does not include'} "
+                f"all {len(expected_text_values)} expected text value(s)"
+            ),
+        )
+
+    if "reply_required_terms" in case["checks"]:
+        required_terms = case.get("reply_required_terms", [])
+        missing_terms = [
+            term for term in required_terms if term.casefold() not in lowered_reply
+        ]
+        terms_present = bool(required_terms) and not missing_terms
+        add_check(
+            "reply_required_terms",
+            terms_present,
+            (
+                f"reply includes required terms {required_terms}"
+                if terms_present
+                else f"reply is missing required terms {missing_terms or required_terms}"
             ),
         )
 

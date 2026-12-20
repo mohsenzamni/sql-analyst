@@ -1,4 +1,4 @@
-from evals.run_evals import build_report
+from evals.run_evals import build_report, evaluate_case
 from evals.scorers import rows_match, sql_results_match, tool_selection_matches
 
 
@@ -71,3 +71,49 @@ def test_summary_totals_match_case_verdicts() -> None:
         "failed": 1,
         "database_unchanged": True,
     }
+
+
+def test_reply_required_terms_are_case_insensitive() -> None:
+    case = {
+        "checks": ["reply_required_terms"],
+        "reply_required_terms": ["cancelled", "%"],
+    }
+
+    passed, evidence = evaluate_case(
+        case,
+        "About 26% of orders were CANCELLED.",
+        [],
+        True,
+    )
+
+    assert passed
+    assert "includes required terms" in evidence
+
+
+def test_reply_required_terms_fail_when_a_term_is_missing() -> None:
+    case = {
+        "checks": ["reply_required_terms"],
+        "reply_required_terms": ["delivered", "items"],
+    }
+
+    passed, evidence = evaluate_case(case, "The average was 4.", [], True)
+
+    assert not passed
+    assert "missing required terms" in evidence
+
+
+def test_mentions_result_checks_string_results_not_only_names() -> None:
+    golden_sql = "SELECT MIN(order_date) AS first_order_date FROM orders"
+    case = {
+        "checks": ["mentions_result"],
+        "golden_sql": golden_sql,
+    }
+
+    _, evidence = evaluate_case(
+        case,
+        f'{{"answer":"The first order was placed on 2023-01-01.","sql_used":"{golden_sql}"}}',
+        [],
+        True,
+    )
+
+    assert "reply includes all 1 expected text value(s)" in evidence
