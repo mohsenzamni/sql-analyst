@@ -55,7 +55,6 @@ SYSTEM_PROMPT = (
     "To find rows with no related rows, use LEFT JOIN ... IS NULL or NOT EXISTS.\n"
     "If the supplied schema lacks a field required to answer, do not call tools or "
     "invent values. Explicitly say the answer cannot be determined and identify "
-    "the missing field; for example, profit margin cannot be determined because "
-    "cost data is not available. The schema describes columns, not which rows or "
+    "the missing field. The schema describes columns, not which rows or "
     "dates exist: query the database to determine whether matching records exist."
 )

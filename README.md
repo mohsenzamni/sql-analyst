@@ -28,14 +28,53 @@ python cli.py
 Ask questions about the sales data at the prompt. Type `exit` or `quit` to leave.
 
 ## Run evaluations
-
-The 28-case suite calls the configured model and stores each case's reply, tool calls, final SQL, pass/fail evidence, and full JSONL trace. Choose a new run name for each run; existing result names are not overwritten.
+The evaluation suite calls the configured model and stores each case's reply, tool calls, final SQL, pass/fail evidence, and full JSONL trace. Choose a new run name for each run; existing result names are not overwritten.
 
 ```powershell
 python evals/run_evals.py <run_name>
 ```
 
 For example, `python evals/run_evals.py baseline` records a baseline when you are ready to run one. The result is `evals/results/<run_name>.json`; per-case traces are in `evals/results/<run_name>_traces/`.
+
+Run each selected case multiple times:
+
+```powershell
+python evals/run_evals.py <run_name> --repeat 3
+```
+
+Repeat options support split selection:
+
+```powershell
+python evals/run_evals.py <run_name> --repeat 3 --exclude-split final_holdout
+python evals/run_evals.py <run_name> --repeat 1 --split final_holdout
+```
+
+Baseline-equivalent repeated run, excluding the unseen final holdout:
+
+```powershell
+python evals/run_evals.py baseline_repeat_3 --repeat 3 --exclude-split final_holdout
+```
+
+Run the final prompt on the full non-holdout suite three times:
+
+```powershell
+python evals/run_evals.py run_21_final --repeat 3 --exclude-split final_holdout
+```
+
+Run only the final holdout once with the final prompt:
+
+```powershell
+python evals/run_evals.py run_22_final_holdout --repeat 1 --split final_holdout
+```
+
+## Rescore saved results
+
+Rescore one or more saved runs with the current scorer without calling the model:
+
+```powershell
+python evals/rescore.py <run_name>
+python evals/rescore.py baseline run_18 run_19
+```
 
 Run the unit tests separately (no model/API call):
 

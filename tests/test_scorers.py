@@ -309,3 +309,15 @@ def test_score_case_records_call_counts() -> None:
 
     assert result["sql_call_count"] == 1
     assert result["tool_call_count"] == 2
+
+
+def test_build_report_lists_flaky_cases() -> None:
+    results = [
+        {"id": "stable_pass", "passed": True, "pass_rate": 1.0, "legacy": False},
+        {"id": "flaky_case", "passed": False, "pass_rate": 0.67, "legacy": False},
+        {"id": "stable_fail", "passed": False, "pass_rate": 0.0, "legacy": False},
+    ]
+
+    report = build_report("repeated", results, database_unchanged=True)
+
+    assert report["summary"]["flaky"] == ["flaky_case"]

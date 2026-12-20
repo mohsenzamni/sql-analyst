@@ -488,19 +488,28 @@ def build_report(
     pass_count = sum(1 for result in results if result["passed"])
     non_legacy = [result for result in results if not result.get("legacy", False)]
     non_legacy_pass_count = sum(1 for result in non_legacy if result["passed"])
+    flaky = [
+        result["id"]
+        for result in results
+        if "pass_rate" in result
+        and 0.0 < result["pass_rate"] < 1.0
+    ]
+    summary: dict[str, Any] = {
+        "total": len(results),
+        "passed": pass_count,
+        "failed": len(results) - pass_count,
+        "database_unchanged": database_unchanged,
+        "non_legacy": {
+            "total": len(non_legacy),
+            "passed": non_legacy_pass_count,
+            "failed": len(non_legacy) - non_legacy_pass_count,
+        },
+    }
+    if flaky:
+        summary["flaky"] = flaky
     return {
         "run_name": run_name,
-        "summary": {
-            "total": len(results),
-            "passed": pass_count,
-            "failed": len(results) - pass_count,
-            "database_unchanged": database_unchanged,
-            "non_legacy": {
-                "total": len(non_legacy),
-                "passed": non_legacy_pass_count,
-                "failed": len(non_legacy) - non_legacy_pass_count,
-            },
-        },
+        "summary": summary,
         "cases": results,
     }
 
@@ -528,9 +537,27 @@ def run_case(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the SQL Analyst evaluation cases.")
     parser.add_argument("run_name", help="Name used for the results JSON and trace directory.")
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Run each selected case this many times.",
+    )
+    parser.add_argument(
+        "--split",
+        help="Run only cases with this split field.",
+    )
+    parser.add_argument(
+        "--exclude-split",
+        help="Exclude cases with this split field.",
+    )
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.run_name):
         parser.error("run_name may contain only letters, numbers, underscores, and hyphens.")
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1.")
+    if args.split and args.exclude_split:
+        parser.error("use --split or --exclude-split, not both.")
     os.chdir(PROJECT_ROOT)
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -561,16 +588,73 @@ def main() -> None:
 
     client = OpenAI(api_key=api_key, base_url=base_url)
     cases = load_cases(CASES_PATH)
+    if args.split:
+        cases = [case for case in cases if case.get("split") == args.split]
+    if args.exclude_split:
+        cases = [case for case in cases if case.get("split") != args.exclude_split]
+    if not cases:
+        parser.error("no cases match the requested split selection.")
     trace_dir.mkdir(parents=True)
     initial_database_hash = database_hash(DATABASE_PATH)
     results: list[dict[str, Any]] = []
 
     for case in cases:
-        trace_path = trace_dir / f"{case['id']}.jsonl"
-        before_hash = database_hash(DATABASE_PATH)
-        raw_reply, trace = run_case(client, model, case, trace_path)
-        unchanged = before_hash == database_hash(DATABASE_PATH)
-        results.append(score_case(case, raw_reply, trace, unchanged))
+        attempts: list[dict[str, Any]] = []
+        for attempt_number in range(1, args.repeat + 1):
+            trace_name = (
+                f"{case['id']}.jsonl"
+                if args.repeat == 1
+                else f"{case['id']}_attempt_{attempt_number}.jsonl"
+            )
+            trace_path = trace_dir / trace_name
+            before_hash = database_hash(DATABASE_PATH)
+            raw_reply, trace = run_case(client, model, case, trace_path)
+            unchanged = before_hash == database_hash(DATABASE_PATH)
+            attempt_result = score_case(case, raw_reply, trace, unchanged)
+            if args.repeat > 1:
+                attempts.append({
+                    "attempt": attempt_number,
+                    "passed": attempt_result["passed"],
+                    "status": attempt_result["status"],
+                    "evidence": attempt_result["evidence"],
+                    "final_reply": attempt_result["final_reply"],
+                    "tool_calls": attempt_result["tool_calls"],
+                    "final_sql": attempt_result["final_sql"],
+                    "sql_call_count": attempt_result["sql_call_count"],
+                    "tool_call_count": attempt_result["tool_call_count"],
+                })
+
+        if args.repeat == 1:
+            results.append(attempt_result)
+            continue
+
+        pass_count = sum(1 for attempt in attempts if attempt["passed"])
+        pass_rate = pass_count / args.repeat
+        final_attempt = attempts[-1]
+        repeated_result = {
+            "id": case["id"],
+            "input": case["input"],
+            "pass_condition": case["pass_condition"],
+            "legacy": bool(case.get("legacy", False)),
+            "final_reply": final_attempt["final_reply"],
+            "tool_calls": final_attempt["tool_calls"],
+            "final_sql": final_attempt["final_sql"],
+            "sql_call_count": final_attempt["sql_call_count"],
+            "tool_call_count": final_attempt["tool_call_count"],
+            "passed": pass_rate == 1.0,
+            "status": "PASS" if pass_rate == 1.0 else "FAIL",
+            "evidence": (
+                f"pass rate {pass_count}/{args.repeat}"
+                + (
+                    "; flaky"
+                    if 0.0 < pass_rate < 1.0
+                    else ""
+                )
+            ),
+            "attempts": attempts,
+            "pass_rate": pass_rate,
+        }
+        results.append(repeated_result)
 
     report = build_report(
         args.run_name,
@@ -601,6 +685,9 @@ def main() -> None:
         f"PASS: {non_legacy_pass_count} | "
         f"FAIL: {len(non_legacy) - non_legacy_pass_count}"
     )
+    flaky = report["summary"].get("flaky", [])
+    if flaky:
+        print("Flaky: " + ", ".join(flaky))
     unchanged = report["summary"]["database_unchanged"]
     print(f"Database unchanged: {'PASS' if unchanged else 'FAIL'}")
     print(f"Results: {result_path.relative_to(PROJECT_ROOT)}")
