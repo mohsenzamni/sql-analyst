@@ -103,6 +103,11 @@ def test_summary_totals_match_case_verdicts() -> None:
         "passed": 2,
         "failed": 1,
         "database_unchanged": True,
+        "non_legacy": {
+            "total": 3,
+            "passed": 2,
+            "failed": 1,
+        },
     }
 
 
@@ -167,3 +172,75 @@ def test_date_value_accepts_readable_date_format() -> None:
 
     assert passed
     assert "reply includes all expected dates" in evidence
+
+
+def test_forbidden_reply_pattern_fails() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "forbidden_reply_patterns": ["[$€£¥]"],
+    }
+
+    passed, evidence = evaluate_case(
+        case,
+        "The average price is $233.37.",
+        [],
+        True,
+    )
+
+    assert not passed
+    assert "matches forbidden pattern" in evidence
+
+
+def test_must_state_total_count_passes() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "golden_sql": "SELECT c.id, c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL ORDER BY c.id",
+        "must_state_total_count": True,
+    }
+
+    passed, evidence = evaluate_case(
+        case,
+        "There are 70 customers with no orders.",
+        [],
+        True,
+    )
+
+    assert passed
+    assert "true total row count 70" in evidence
+
+
+def test_must_state_total_count_fails_when_missing() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "golden_sql": "SELECT c.id, c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL ORDER BY c.id",
+        "must_state_total_count": True,
+    }
+
+    passed, evidence = evaluate_case(
+        case,
+        "Some customers have no orders.",
+        [],
+        True,
+    )
+
+    assert not passed
+    assert "does not state true total row count" in evidence
+
+
+def test_must_state_total_count_limits_examples() -> None:
+    case = {
+        "checks": ["nonempty_reply"],
+        "golden_sql": "SELECT c.id, c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL ORDER BY c.id",
+        "must_state_total_count": True,
+    }
+
+    examples = "\n".join(f"{index}. Example customer" for index in range(1, 12))
+    passed, evidence = evaluate_case(
+        case,
+        f"There are 70 customers with no orders.\n{examples}",
+        [],
+        True,
+    )
+
+    assert not passed
+    assert "at most 10 allowed" in evidence

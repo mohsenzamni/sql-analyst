@@ -25,6 +25,14 @@ def case_outcomes(report: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+def non_legacy_outcomes(report: dict[str, Any]) -> dict[str, bool]:
+    return {
+        case["id"]: bool(case["passed"])
+        for case in report["cases"]
+        if not bool(case.get("legacy", False))
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare two named evaluation runs.")
     parser.add_argument("earlier_run")
@@ -66,6 +74,17 @@ def main() -> None:
         "Summary: "
         + " | ".join(f"{status}: {count}" for status, count in counts.items())
         + f" | ONLY_EARLIER: {len(only_earlier)} | ONLY_LATER: {len(only_later)}"
+    )
+
+    earlier_non_legacy = non_legacy_outcomes(load_run(args.earlier_run))
+    later_non_legacy = non_legacy_outcomes(load_run(args.later_run))
+    earlier_passed = sum(earlier_non_legacy.values())
+    later_passed = sum(later_non_legacy.values())
+    print(
+        "Non-legacy: "
+        f"total={len(set(earlier_non_legacy) & set(later_non_legacy))} "
+        f"| earlier_passed={earlier_passed} "
+        f"| later_passed={later_passed}"
     )
 
 

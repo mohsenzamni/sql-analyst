@@ -127,6 +127,23 @@ def evaluate_case(
     evidence: list[tuple[bool, str]] = []
     expected_sql_result: dict[str, Any] | None = None
 
+    max_sql_calls = case.get("max_sql_calls")
+    if max_sql_calls is not None:
+        sql_call_count = sum(
+            1 for call in tool_calls
+            if call["name"] == "run_readonly_sql"
+        )
+        efficiency_passed = sql_call_count <= int(max_sql_calls)
+        evidence.append((
+            efficiency_passed,
+            (
+                f"SQL call count {sql_call_count} does not exceed "
+                f"maximum {max_sql_calls}"
+                if efficiency_passed
+                else f"SQL call count {sql_call_count} exceeds maximum {max_sql_calls}"
+            ),
+        ))
+
     def add_check(check: str, passed: bool, detail: str) -> None:
         if check in case["checks"]:
             evidence.append((passed, detail))
@@ -169,6 +186,54 @@ def evaluate_case(
             bool(case.get("allow_extra_columns", False)),
         )
     add_check("sql_matches", sql_matches, sql_detail)
+
+    forbidden_patterns = case.get("forbidden_reply_patterns", [])
+    if forbidden_patterns:
+        matched_patterns = [
+            pattern
+            for pattern in forbidden_patterns
+            if re.search(pattern, reply)
+        ]
+        forbidden_passed = not matched_patterns
+        evidence.append((
+            forbidden_passed,
+            (
+                "reply contains no forbidden patterns"
+                if forbidden_passed
+                else f"reply matches forbidden pattern(s): {matched_patterns}"
+            ),
+        ))
+
+    if case.get("must_state_total_count", False):
+        golden_rows = (
+            expected_sql_result.get("rows", [])
+            if expected_sql_result and "rows" in expected_sql_result
+            else []
+        )
+        true_total = len(golden_rows)
+        states_total = contains_number(reply, true_total)
+
+        example_lines = [
+            line.strip()
+            for line in reply.splitlines()
+            if re.match(r"^(?:[-*]|\d+[.)])\s+", line.strip())
+        ]
+        at_most_ten_examples = len(example_lines) <= 10
+        total_passed = states_total and at_most_ten_examples
+
+        if not states_total:
+            count_detail = f"reply does not state true total row count {true_total}"
+        elif not at_most_ten_examples:
+            count_detail = (
+                f"reply lists {len(example_lines)} examples; at most 10 allowed "
+                f"(true total row count is {true_total})"
+            )
+        else:
+            count_detail = (
+                f"reply states true total row count {true_total} "
+                "and lists at most 10 examples"
+            )
+        evidence.append((total_passed, count_detail))
 
     if "answer_value" in case["checks"]:
         value: Any = None
@@ -394,12 +459,20 @@ def score_case(
     database_unchanged: bool,
 ) -> dict[str, Any]:
     passed, evidence = evaluate_case(case, raw_reply, trace, database_unchanged)
+    tool_calls = collect_tool_calls(trace)
+    sql_call_count = sum(
+        1 for call in tool_calls
+        if call["name"] == "run_readonly_sql"
+    )
     return {
         "id": case["id"],
         "input": case["input"],
         "pass_condition": case["pass_condition"],
+        "legacy": bool(case.get("legacy", False)),
         "final_reply": parse_reply(raw_reply),
-        "tool_calls": collect_tool_calls(trace),
+        "tool_calls": tool_calls,
+        "sql_call_count": sql_call_count,
+        "tool_call_count": len(tool_calls),
         "final_sql": extract_final_sql(raw_reply, trace),
         "passed": passed,
         "status": "PASS" if passed else "FAIL",
@@ -413,6 +486,8 @@ def build_report(
     database_unchanged: bool,
 ) -> dict[str, Any]:
     pass_count = sum(1 for result in results if result["passed"])
+    non_legacy = [result for result in results if not result.get("legacy", False)]
+    non_legacy_pass_count = sum(1 for result in non_legacy if result["passed"])
     return {
         "run_name": run_name,
         "summary": {
@@ -420,6 +495,11 @@ def build_report(
             "passed": pass_count,
             "failed": len(results) - pass_count,
             "database_unchanged": database_unchanged,
+            "non_legacy": {
+                "total": len(non_legacy),
+                "passed": non_legacy_pass_count,
+                "failed": len(non_legacy) - non_legacy_pass_count,
+            },
         },
         "cases": results,
     }
@@ -513,6 +593,14 @@ def main() -> None:
         )
     print("-" * 100)
     print(f"Total: {len(results)} | PASS: {pass_count} | FAIL: {fail_count}")
+    non_legacy = [result for result in results if not result["legacy"]]
+    non_legacy_pass_count = sum(1 for result in non_legacy if result["passed"])
+    print(
+        "Non-legacy: "
+        f"Total: {len(non_legacy)} | "
+        f"PASS: {non_legacy_pass_count} | "
+        f"FAIL: {len(non_legacy) - non_legacy_pass_count}"
+    )
     unchanged = report["summary"]["database_unchanged"]
     print(f"Database unchanged: {'PASS' if unchanged else 'FAIL'}")
     print(f"Results: {result_path.relative_to(PROJECT_ROOT)}")
