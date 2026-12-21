@@ -120,6 +120,15 @@ def run_agent(
         )
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
+        accepted_tool_calls: list[Any] = []
+        sql_call_accepted = False
+        for tool_call in tool_calls:
+            if tool_call.function.name == "run_readonly_sql":
+                if sql_call_accepted:
+                    continue
+                sql_call_accepted = True
+            accepted_tool_calls.append(tool_call)
+        tool_calls = accepted_tool_calls
 
         append_trace(
             {

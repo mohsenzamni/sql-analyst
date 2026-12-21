@@ -9,7 +9,8 @@
       "total": 34,
       "passed": 32,
       "failed": 2
-    }
+    },
+    "flaky": []
   },
   "cases": [
     {

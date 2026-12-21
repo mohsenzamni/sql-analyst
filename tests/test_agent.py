@@ -131,6 +131,84 @@ def test_agent_stops_at_step_limit(tmp_path: Path) -> None:
     assert trace_events[-1]["event"] == "step_limit_reached"
 
 
+def test_agent_executes_only_one_sql_call_per_response(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    combined_call = SimpleNamespace(
+        id="call-combined",
+        function=SimpleNamespace(
+            name="run_readonly_sql",
+            arguments='{"query":"SELECT COUNT(DISTINCT customer_id) AS total_customers FROM orders"}',
+        ),
+    )
+    duplicate_call = SimpleNamespace(
+        id="call-duplicate",
+        function=SimpleNamespace(
+            name="run_readonly_sql",
+            arguments='{"query":"SELECT COUNT(DISTINCT customer_id) AS total_customers FROM orders WHERE status != 2"}',
+        ),
+    )
+    multi_sql_response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[combined_call, duplicate_call],
+                )
+            )
+        ],
+        usage=SimpleNamespace(
+            prompt_tokens=10,
+            completion_tokens=5,
+            total_tokens=15,
+        ),
+    )
+    client = FakeClient(
+        [
+            multi_sql_response,
+            final_response(
+                '{"answer":"336 customers, 52 from Germany.","sql_used":"","assumptions":[]}'
+            ),
+        ]
+    )
+    calls: list[str] = []
+
+    def fake_sql(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(str(arguments["query"]))
+        return {
+            "columns": ["total_customers"],
+            "rows": [{"total_customers": 336}],
+            "row_count": 1,
+            "truncated": False,
+        }
+
+    monkeypatch.setitem(
+        __import__("analyst.tools", fromlist=["TOOLS"]).TOOLS,
+        "run_readonly_sql",
+        fake_sql,
+    )
+    answer = run_agent(
+        client,
+        "test-model",
+        "How many distinct customers ordered and how many were German?",
+        trace_path=tmp_path / "agent.jsonl",
+    )
+
+    assert len(calls) == 1
+    assert "status" not in calls[0]
+    trace_events = [
+        json.loads(line)
+        for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    llm_event = next(
+        event for event in trace_events
+        if event["event"] == "llm_response"
+    )
+    assert len(llm_event["tool_calls"]) == 1
+    assert json.loads(answer)["answer"] == "336 customers, 52 from Germany."
+
+
 def test_parse_final_answer_normalizes_markdown_and_number() -> None:
     answer = parse_final_answer(
         "```json\n"
