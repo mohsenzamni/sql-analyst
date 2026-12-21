@@ -19,11 +19,12 @@ def test_eval_cases_have_required_fields() -> None:
         "required_tools",
     }
 
-    assert len(cases) == 52
+    assert len(cases) == 54
     assert sum(case["category"] == "held_out" for case in cases) == 8
     assert sum(case["category"] == "reply_quality" for case in cases) == 2
     assert sum(case["category"] == "natural_wording" for case in cases) == 4
-    assert sum(case["category"] == "reply_format" for case in cases) == 2
+    assert sum(case["category"] == "reply_format" for case in cases) == 4
+    assert sum(case.get("invalid", False) for case in cases) == 2
     assert sum(case.get("split") == "final_holdout" for case in cases) == 8
     assert len({case["id"] for case in cases}) == len(cases)
     assert all(required_fields <= case.keys() for case in cases)
@@ -37,12 +38,7 @@ def test_evaluate_case_checks_sql_and_reported_value() -> None:
         "required_tools": ["run_readonly_sql"],
         "golden_sql": "SELECT COUNT(*) AS customer_count FROM customers",
     }
-    reply = json.dumps(
-        {
-            "answer": "There are 500 customers.",
-            "sql_used": "SELECT COUNT(*) AS customer_count FROM customers",
-        }
-    )
+    reply = "There are 500 customers."
     trace = [
         {
             "event": "llm_response",
@@ -107,7 +103,7 @@ def test_evaluate_case_fails_when_unexpected_tool_is_called() -> None:
 
     passed, evidence = evaluate_case(
         case,
-        '{"answer":"Hello.","sql_used":"","assumptions":[]}',
+        "Hello.",
         trace,
         database_unchanged=True,
     )

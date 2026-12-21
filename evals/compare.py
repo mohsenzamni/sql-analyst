@@ -18,19 +18,34 @@ def load_run(run_name: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def case_outcomes(report: dict[str, Any]) -> dict[str, bool]:
-    return {
-        case["id"]: bool(case["passed"])
-        for case in report["cases"]
-    }
+def case_attempts(case: dict[str, Any]) -> tuple[int, int]:
+    attempts = case.get("attempts")
+    if isinstance(attempts, list) and attempts:
+        passed = sum(1 for attempt in attempts if attempt.get("passed", False))
+        return passed, len(attempts)
+    return int(bool(case.get("passed", False))), 1
 
 
-def non_legacy_outcomes(report: dict[str, Any]) -> dict[str, bool]:
-    return {
-        case["id"]: bool(case["passed"])
-        for case in report["cases"]
-        if not bool(case.get("legacy", False))
-    }
+def report_cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {case["id"]: case for case in report["cases"]}
+
+
+def print_metrics(label: str, cases: list[dict[str, Any]]) -> None:
+    strict_passed = 0
+    attempt_passed = 0
+    attempt_total = 0
+    for case in cases:
+        passed, total = case_attempts(case)
+        strict_passed += passed == total
+        attempt_passed += passed
+        attempt_total += total
+    case_total = len(cases)
+    strict_rate = strict_passed / case_total if case_total else 0.0
+    attempt_rate = attempt_passed / attempt_total if attempt_total else 0.0
+    print(
+        f"{label}: strict={strict_passed}/{case_total} ({strict_rate:.1%})"
+        f" | attempts={attempt_passed}/{attempt_total} ({attempt_rate:.1%})"
+    )
 
 
 def main() -> None:
@@ -39,52 +54,69 @@ def main() -> None:
     parser.add_argument("later_run")
     args = parser.parse_args()
     try:
-        earlier = case_outcomes(load_run(args.earlier_run))
-        later = case_outcomes(load_run(args.later_run))
+        earlier_report = load_run(args.earlier_run)
+        later_report = load_run(args.later_run)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         parser.error(str(error))
+
+    earlier = report_cases(earlier_report)
+    later = report_cases(later_report)
+    invalid_ids = {
+        case["id"]
+        for case in [*earlier.values(), *later.values()]
+        if case.get("invalid", False)
+    }
+    earlier = {case_id: case for case_id, case in earlier.items() if case_id not in invalid_ids}
+    later = {case_id: case for case_id, case in later.items() if case_id not in invalid_ids}
 
     shared_ids = [case_id for case_id in earlier if case_id in later]
     only_earlier = [case_id for case_id in earlier if case_id not in later]
     only_later = [case_id for case_id in later if case_id not in earlier]
 
-    counts = {"FIXED": 0, "BROKE": 0, "STILL_PASS": 0, "STILL_FAIL": 0}
-    print(f"{'Case':<34} {'Change':<12}")
-    print("-" * 48)
+    counts = {"FIXED": 0, "BROKE": 0, "SAME_PASS": 0, "SAME_FAIL": 0}
+    print(f"{'Case':<42} {'Change':<12} Attempts")
+    print("-" * 72)
     for case_id in shared_ids:
-        was_passed = earlier[case_id]
-        is_passed = later[case_id]
-        if not was_passed and is_passed:
+        earlier_passed, earlier_total = case_attempts(earlier[case_id])
+        later_passed, later_total = case_attempts(later[case_id])
+        earlier_rate = earlier_passed / earlier_total
+        later_rate = later_passed / later_total
+        if later_rate > earlier_rate:
             status = "FIXED"
-        elif was_passed and not is_passed:
+        elif later_rate < earlier_rate:
             status = "BROKE"
-        elif was_passed:
-            status = "STILL_PASS"
+        elif earlier_rate == 1.0:
+            status = "SAME_PASS"
         else:
-            status = "STILL_FAIL"
+            status = "SAME_FAIL"
         counts[status] += 1
-        print(f"{case_id:<34} {status:<12}")
+        attempts_change = (
+            f"was {earlier_passed}/{earlier_total} -> "
+            f"now {later_passed}/{later_total}"
+            if earlier_rate != later_rate
+            else ""
+        )
+        print(f"{case_id:<42} {status:<12} {attempts_change}")
     for case_id in only_earlier:
-        print(f"{case_id:<34} {'ONLY_EARLIER':<12}")
+        print(f"{case_id:<42} {'ONLY_EARLIER':<12}")
     for case_id in only_later:
-        print(f"{case_id:<34} {'ONLY_LATER':<12}")
+        print(f"{case_id:<42} {'ONLY_LATER':<12}")
 
-    print("-" * 48)
+    print("-" * 72)
     print(
         "Summary: "
         + " | ".join(f"{status}: {count}" for status, count in counts.items())
         + f" | ONLY_EARLIER: {len(only_earlier)} | ONLY_LATER: {len(only_later)}"
     )
-
-    earlier_non_legacy = non_legacy_outcomes(load_run(args.earlier_run))
-    later_non_legacy = non_legacy_outcomes(load_run(args.later_run))
-    earlier_passed = sum(earlier_non_legacy.values())
-    later_passed = sum(later_non_legacy.values())
-    print(
-        "Non-legacy: "
-        f"total={len(set(earlier_non_legacy) & set(later_non_legacy))} "
-        f"| earlier_passed={earlier_passed} "
-        f"| later_passed={later_passed}"
+    print_metrics("Earlier overall", list(earlier.values()))
+    print_metrics("Later overall", list(later.values()))
+    print_metrics(
+        "Earlier non-legacy",
+        [case for case in earlier.values() if not case.get("legacy", False)],
+    )
+    print_metrics(
+        "Later non-legacy",
+        [case for case in later.values() if not case.get("legacy", False)],
     )
 
 

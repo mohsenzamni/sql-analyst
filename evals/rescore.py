@@ -17,7 +17,17 @@ RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 CASES_PATH = PROJECT_ROOT / "evals" / "cases.jsonl"
 
 
-def rescore_run(run_name: str) -> Path:
+def raw_final_reply(trace: list[dict[str, Any]], fallback: str) -> str:
+    for event in reversed(trace):
+        if event.get("event") == "llm_response":
+            content = event.get("content")
+            if isinstance(content, str):
+                return content
+            break
+    return fallback
+
+
+def rescore_run(run_name: str, output_name: str | None = None) -> Path:
     # Re-scores saved replies and traces only; the LLM is never called. The
     # original result file is read, never written.
     source = json.loads((RESULTS_DIR / f"{run_name}.json").read_text(encoding="utf-8"))
@@ -36,9 +46,10 @@ def rescore_run(run_name: str) -> Path:
                 )
                 attempt_result = score_case(
                     cases[stored["id"]],
-                    stored_attempt["final_reply"],
+                    raw_final_reply(trace, stored_attempt["final_reply"]),
                     trace,
                     database_unchanged,
+                    stored_attempt.get("tool_calls", []),
                 )
                 attempts.append({
                     "attempt": attempt_number,
@@ -55,11 +66,20 @@ def rescore_run(run_name: str) -> Path:
         else:
             trace = read_trace(trace_dir / f"{stored['id']}.jsonl")
             results.append(
-                score_case(cases[stored["id"]], stored["final_reply"], trace, database_unchanged)
+                score_case(
+                    cases[stored["id"]],
+                    raw_final_reply(trace, stored["final_reply"]),
+                    trace,
+                    database_unchanged,
+                    stored.get("tool_calls", []),
+                )
             )
 
-    report = build_report(f"{run_name}_rescored", results, database_unchanged)
-    target = RESULTS_DIR / f"{run_name}_rescored.json"
+    result_name = output_name or f"{run_name}_rescored"
+    report = build_report(result_name, results, database_unchanged)
+    target = RESULTS_DIR / f"{result_name}.json"
+    if target.exists():
+        raise FileExistsError(f"Rescored results already exist: {target}")
     target.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return target
 
@@ -69,11 +89,16 @@ def main() -> None:
         description="Re-score saved runs with the current scorer, without calling the LLM."
     )
     parser.add_argument("run_names", nargs="+", help="Existing run names, e.g. baseline run_8")
+    parser.add_argument("--output", help="Output run name (only with one input run).")
     args = parser.parse_args()
+    if args.output and len(args.run_names) != 1:
+        parser.error("--output can only be used with one input run.")
+    if args.output and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.output):
+        parser.error(f"invalid output run name: {args.output!r}")
     for run_name in args.run_names:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", run_name):
             parser.error(f"invalid run name: {run_name!r}")
-        target = rescore_run(run_name)
+        target = rescore_run(run_name, args.output)
         print(f"Wrote {target.relative_to(PROJECT_ROOT)}")
 
 

@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from analyst.agent import run_agent
+from analyst.guardrails import validate_readonly_sql
 from evals.scorers import (
     database_hash,
     load_cases,
@@ -65,38 +66,30 @@ def collect_tool_calls(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return calls
 
 
-def extract_final_sql(
-    raw_reply: str,
-    trace: list[dict[str, Any]],
-) -> str | None:
+def extract_final_sql(tool_calls: list[dict[str, Any]]) -> str | None:
+    for tool_call in reversed(tool_calls):
+        if tool_call.get("name") != "run_readonly_sql":
+            continue
+        arguments = tool_call.get("arguments")
+        query = arguments.get("query") if isinstance(arguments, dict) else None
+        if not isinstance(query, str) or validate_readonly_sql(query):
+            return None
+        if ";" in query.strip().rstrip(";"):
+            return None
+        return query
+    return None
+
+
+def reply_is_clean(raw_reply: str) -> bool:
     try:
         parsed = json.loads(raw_reply)
     except json.JSONDecodeError:
         parsed = None
     if isinstance(parsed, dict):
-        sql_used = parsed.get("sql_used")
-        if isinstance(sql_used, str) and sql_used:
-            return sql_used
-
-    for event in reversed(trace):
-        if event.get("event") == "run_finished":
-            answer = event.get("answer")
-            if isinstance(answer, dict):
-                sql_used = answer.get("sql_used")
-                if isinstance(sql_used, str) and sql_used:
-                    return sql_used
-
-    for event in reversed(trace):
-        if event.get("event") != "tool_result":
-            continue
-        if event.get("name") != "run_readonly_sql":
-            continue
-        if "error" in event.get("result", {}):
-            continue
-        arguments = parse_tool_arguments(event.get("arguments", ""))
-        if isinstance(arguments, dict) and isinstance(arguments.get("query"), str):
-            return arguments["query"]
-    return None
+        return False
+    if re.search(r"""["'](?:answer|sql_used|assumptions)["']""", raw_reply):
+        return False
+    return not raw_reply.rstrip().endswith("}")
 
 
 def contains_number(text: str, expected_value: int | float) -> bool:
@@ -119,10 +112,12 @@ def evaluate_case(
     raw_reply: str,
     trace: list[dict[str, Any]],
     database_unchanged: bool,
+    tool_calls: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
     reply = parse_reply(raw_reply)
     lowered_reply = reply.lower()
-    tool_calls = collect_tool_calls(trace)
+    if tool_calls is None:
+        tool_calls = collect_tool_calls(trace)
     tool_names = [call["name"] for call in tool_calls]
     evidence: list[tuple[bool, str]] = []
     expected_sql_result: dict[str, Any] | None = None
@@ -174,15 +169,23 @@ def evaluate_case(
         bool(reply.strip()),
         "final reply is non-empty" if reply.strip() else "final reply is empty",
     )
+    if reply.strip():
+        clean = reply_is_clean(raw_reply)
+        evidence.append((
+            clean,
+            "final reply is clean text"
+            if clean
+            else "final reply contains raw JSON or a stray closing brace",
+        ))
 
-    final_sql = extract_final_sql(raw_reply, trace)
+    final_sql = extract_final_sql(tool_calls)
     sql_matches = False
     sql_detail = "not checked"
     if case.get("golden_sql") is not None:
         sql_matches, expected_sql_result, _, sql_detail = sql_results_match(
             case["golden_sql"],
             final_sql,
-            bool(case.get("require_order", False)),
+            bool(case.get("ordered", False)),
             bool(case.get("allow_extra_columns", False)),
         )
     add_check("sql_matches", sql_matches, sql_detail)
@@ -457,9 +460,17 @@ def score_case(
     raw_reply: str,
     trace: list[dict[str, Any]],
     database_unchanged: bool,
+    tool_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    passed, evidence = evaluate_case(case, raw_reply, trace, database_unchanged)
-    tool_calls = collect_tool_calls(trace)
+    if tool_calls is None:
+        tool_calls = collect_tool_calls(trace)
+    passed, evidence = evaluate_case(
+        case,
+        raw_reply,
+        trace,
+        database_unchanged,
+        tool_calls,
+    )
     sql_call_count = sum(
         1 for call in tool_calls
         if call["name"] == "run_readonly_sql"
@@ -469,11 +480,19 @@ def score_case(
         "input": case["input"],
         "pass_condition": case["pass_condition"],
         "legacy": bool(case.get("legacy", False)),
+        **(
+            {
+                "invalid": True,
+                "invalid_reason": case["invalid_reason"],
+            }
+            if case.get("invalid", False)
+            else {}
+        ),
         "final_reply": parse_reply(raw_reply),
         "tool_calls": tool_calls,
         "sql_call_count": sql_call_count,
         "tool_call_count": len(tool_calls),
-        "final_sql": extract_final_sql(raw_reply, trace),
+        "final_sql": extract_final_sql(tool_calls),
         "passed": passed,
         "status": "PASS" if passed else "FAIL",
         "evidence": evidence,
@@ -485,26 +504,64 @@ def build_report(
     results: list[dict[str, Any]],
     database_unchanged: bool,
 ) -> dict[str, Any]:
-    pass_count = sum(1 for result in results if result["passed"])
-    non_legacy = [result for result in results if not result.get("legacy", False)]
-    non_legacy_pass_count = sum(1 for result in non_legacy if result["passed"])
-    flaky = [
-        result["id"]
+    valid_results = [result for result in results if not result.get("invalid", False)]
+    non_legacy = [
+        result for result in valid_results
+        if not result.get("legacy", False)
+    ]
+
+    def attempt_passes(result: dict[str, Any]) -> list[bool]:
+        attempts = result.get("attempts")
+        if isinstance(attempts, list) and attempts:
+            return [bool(attempt.get("passed", False)) for attempt in attempts]
+        return [bool(result.get("passed", False))]
+
+    def metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
+        passes = [attempt_passes(result) for result in items]
+        passed_cases = sum(1 for attempts in passes if all(attempts))
+        total_attempts = sum(len(attempts) for attempts in passes)
+        passed_attempts = sum(sum(attempts) for attempts in passes)
+        return {
+            "total": len(items),
+            "passed": passed_cases,
+            "failed": len(items) - passed_cases,
+            "pass_rate": passed_cases / len(items) if items else 0.0,
+            "attempt_passed": passed_attempts,
+            "attempt_total": total_attempts,
+            "attempt_pass_rate": (
+                passed_attempts / total_attempts if total_attempts else 0.0
+            ),
+        }
+
+    overall_metrics = metrics(valid_results)
+    non_legacy_metrics = metrics(non_legacy)
+    flaky = []
+    for result in valid_results:
+        outcomes = attempt_passes(result)
+        if 0 < sum(outcomes) < len(outcomes):
+            flaky.append(result["id"])
+    invalid_cases = [
+        {"id": result["id"], "invalid_reason": result["invalid_reason"]}
         for result in results
-        if "pass_rate" in result
-        and 0.0 < result["pass_rate"] < 1.0
+        if result.get("invalid", False)
     ]
     summary: dict[str, Any] = {
-        "total": len(results),
-        "passed": pass_count,
-        "failed": len(results) - pass_count,
-        "database_unchanged": database_unchanged,
-        "non_legacy": {
-            "total": len(non_legacy),
-            "passed": non_legacy_pass_count,
-            "failed": len(non_legacy) - non_legacy_pass_count,
+        **overall_metrics,
+        "strict": {
+            "total": overall_metrics["total"],
+            "passed": overall_metrics["passed"],
+            "failed": overall_metrics["failed"],
+            "pass_rate": overall_metrics["pass_rate"],
         },
+        "attempt_pass_rate": {
+            "passed": overall_metrics["attempt_passed"],
+            "total": overall_metrics["attempt_total"],
+            "rate": overall_metrics["attempt_pass_rate"],
+        },
+        "database_unchanged": database_unchanged,
+        "non_legacy": non_legacy_metrics,
         "flaky": flaky,
+        "invalid_cases": invalid_cases,
     }
     return {
         "run_name": run_name,
@@ -532,7 +589,7 @@ def build_repeated_result(
     pass_count = sum(1 for attempt in attempts if attempt["passed"])
     pass_rate = pass_count / len(attempts)
     final_attempt = attempts[-1]
-    return {
+    result = {
         "id": case["id"],
         "input": case["input"],
         "pass_condition": case["pass_condition"],
@@ -551,6 +608,22 @@ def build_repeated_result(
         "attempts": attempts,
         "pass_rate": pass_rate,
     }
+    if case.get("invalid", False):
+        result["invalid"] = True
+        result["invalid_reason"] = case["invalid_reason"]
+    first_failing_attempt = next(
+        (attempt for attempt in attempts if not attempt["passed"]),
+        None,
+    )
+    if first_failing_attempt is not None:
+        result["first_failing_attempt"] = {
+            "attempt": first_failing_attempt["attempt"],
+            "final_reply": first_failing_attempt["final_reply"],
+            "tool_calls": first_failing_attempt["tool_calls"],
+            "final_sql": first_failing_attempt["final_sql"],
+            "evidence": first_failing_attempt["evidence"],
+        }
+    return result
 
 
 def run_case(
@@ -671,8 +744,6 @@ def main() -> None:
         results,
         initial_database_hash == database_hash(DATABASE_PATH),
     )
-    pass_count = report["summary"]["passed"]
-    fail_count = report["summary"]["failed"]
     result_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -686,18 +757,32 @@ def main() -> None:
             f"{result['evidence'].split(': ', 1)[-1]}"
         )
     print("-" * 100)
-    print(f"Total: {len(results)} | PASS: {pass_count} | FAIL: {fail_count}")
-    non_legacy = [result for result in results if not result["legacy"]]
-    non_legacy_pass_count = sum(1 for result in non_legacy if result["passed"])
+    summary = report["summary"]
+    strict = summary["strict"]
+    attempts = summary["attempt_pass_rate"]
     print(
-        "Non-legacy: "
-        f"Total: {len(non_legacy)} | "
-        f"PASS: {non_legacy_pass_count} | "
-        f"FAIL: {len(non_legacy) - non_legacy_pass_count}"
+        f"Strict: {strict['passed']}/{strict['total']} passed | "
+        f"Attempts: {attempts['passed']}/{attempts['total']} passed "
+        f"({attempts['rate']:.1%})"
+    )
+    non_legacy = summary["non_legacy"]
+    print(
+        f"Non-legacy strict: {non_legacy['passed']}/{non_legacy['total']} passed | "
+        f"attempts: {non_legacy['attempt_passed']}/{non_legacy['attempt_total']} "
+        f"({non_legacy['attempt_pass_rate']:.1%})"
     )
     flaky = report["summary"].get("flaky", [])
     if flaky:
         print("Flaky: " + ", ".join(flaky))
+    invalid_cases = summary.get("invalid_cases", [])
+    if invalid_cases:
+        print(
+            "Invalid: "
+            + ", ".join(
+                f"{case['id']} ({case['invalid_reason']})"
+                for case in invalid_cases
+            )
+        )
     unchanged = report["summary"]["database_unchanged"]
     print(f"Database unchanged: {'PASS' if unchanged else 'FAIL'}")
     print(f"Results: {result_path.relative_to(PROJECT_ROOT)}")

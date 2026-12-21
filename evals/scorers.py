@@ -100,53 +100,46 @@ def extra_columns_rows_match(
         return False
 
     key_column = expected_columns[0]
-    expected_by_key = {
-        normalize_value(row[key_column]): row
-        for row in expected_rows
-    }
-
-    actual_key_column = None
-    for column in actual_columns:
-        actual_values = [normalize_value(row[column]) for row in actual_rows]
-        expected_values = [normalize_value(row[key_column]) for row in expected_rows]
-        if Counter(actual_values) == Counter(expected_values):
-            actual_key_column = column
-            break
-    if actual_key_column is None:
+    expected_keys = [normalize_value(row[key_column]) for row in expected_rows]
+    if len(set(expected_keys)) != len(expected_keys):
         return False
 
-    actual_by_key = {
-        normalize_value(row[actual_key_column]): row
-        for row in actual_rows
-    }
-    if set(expected_by_key) != set(actual_by_key):
-        return False
-
-    if require_order:
-        ordered_keys = [
-            normalize_value(row[key_column])
-            for row in expected_rows
+    for actual_key_column in actual_columns:
+        actual_keys = [
+            normalize_value(row[actual_key_column])
+            for row in actual_rows
         ]
-    else:
-        ordered_keys = list(expected_by_key)
+        if len(set(actual_keys)) != len(actual_keys):
+            continue
+        if Counter(expected_keys) != Counter(actual_keys):
+            continue
 
-    for key in ordered_keys:
-        expected_row = expected_by_key[key]
-        actual_row = actual_by_key[key]
+        actual_by_key = {
+            normalize_value(row[actual_key_column]): row
+            for row in actual_rows
+        }
+        if require_order and actual_keys != expected_keys:
+            continue
+
+        columns_match = True
         for expected_column in expected_columns:
-            expected_value = normalize_value(expected_row[expected_column])
-            if isinstance(expected_value, (int, float)):
-                actual_matches = any(
-                    normalize_value(actual_row[column]) == expected_value
-                    for column in actual_columns
+            has_matching_column = any(
+                all(
+                    normalize_value(
+                        actual_by_key[normalize_value(expected_row[key_column])][actual_column]
+                    )
+                    == normalize_value(expected_row[expected_column])
+                    for expected_row in expected_rows
                 )
-                if not actual_matches:
-                    return False
-            elif expected_column == key_column:
-                if normalize_value(actual_row[actual_key_column]) != expected_value:
-                    return False
+                for actual_column in actual_columns
+            )
+            if not has_matching_column:
+                columns_match = False
+                break
+        if columns_match:
+            return True
 
-    return True
+    return False
 
 
 def sql_results_match(

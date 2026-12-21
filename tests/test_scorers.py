@@ -1,12 +1,19 @@
+import json
+from pathlib import Path
+
 from evals.run_evals import (
     build_report,
     build_repeated_result,
+    extract_final_sql,
     evaluate_case,
+    reply_is_clean,
     score_case,
     select_cases,
 )
 from evals.scorers import (
+    execute_sql_uncapped,
     extra_columns_rows_match,
+    load_cases,
     rows_match,
     sql_results_match,
     tool_selection_matches,
@@ -52,11 +59,62 @@ def test_extra_columns_allowed() -> None:
     assert extra_columns_rows_match(expected, actual, require_order=False)
 
 
+def test_extra_columns_match_golden_values_by_key() -> None:
+    expected = [
+        {"id": 1, "name": "Alex", "revenue": 10},
+        {"id": 2, "name": "Sam", "revenue": 20},
+    ]
+    actual = [
+        {"customer_id": 2, "customer_name": "Sam", "total": 20, "country": "DE"},
+        {"customer_id": 1, "customer_name": "Alex", "total": 10, "country": "US"},
+    ]
+
+    assert extra_columns_rows_match(expected, actual, require_order=False)
+    assert not extra_columns_rows_match(expected, actual, require_order=True)
+
+
+def test_sql_result_extra_columns_are_opt_in() -> None:
+    golden_sql = "SELECT id, name FROM customers WHERE id IN (1, 2)"
+    actual_sql = (
+        "SELECT id, name, country FROM customers "
+        "WHERE id IN (1, 2) ORDER BY id DESC"
+    )
+
+    allowed, _, _, _ = sql_results_match(
+        golden_sql,
+        actual_sql,
+        require_order=False,
+        allow_extra_columns=True,
+    )
+    rejected, _, _, _ = sql_results_match(
+        golden_sql,
+        actual_sql,
+        require_order=False,
+        allow_extra_columns=False,
+    )
+
+    assert allowed
+    assert not rejected
+
+
 def test_extra_columns_not_allowed() -> None:
     expected = [{"id": 1, "name": "Alex"}]
     actual = [{"id": 1, "name": "Alex", "country": "DE"}]
 
     assert not rows_match(expected, actual, require_order=False)
+
+
+def test_extra_columns_fail_when_a_golden_value_differs() -> None:
+    expected = [
+        {"id": 1, "name": "Alex"},
+        {"id": 2, "name": "Sam"},
+    ]
+    actual = [
+        {"customer_id": 1, "customer_name": "Alex"},
+        {"customer_id": 2, "customer_name": "Wrong"},
+    ]
+
+    assert not extra_columns_rows_match(expected, actual, require_order=False)
 
 
 def test_order_is_ignored_unless_required() -> None:
@@ -65,6 +123,41 @@ def test_order_is_ignored_unless_required() -> None:
 
     assert rows_match(expected, actual, require_order=False)
     assert not rows_match(expected, actual, require_order=True)
+
+
+def test_reply_with_raw_json_fails_clean_reply_check() -> None:
+    raw_json = '{"answer":"42","sql_used":"SELECT 42","assumptions":[]}'
+    assert not reply_is_clean(raw_json)
+    assert not reply_is_clean('The answer is {"answer":"42"}')
+    assert not reply_is_clean("The answer is 42}")
+    assert reply_is_clean("The answer is 42.")
+    passed, evidence = evaluate_case(
+        {"checks": ["nonempty_reply"]},
+        raw_json,
+        [],
+        True,
+    )
+
+    assert not passed
+    assert "raw JSON" in evidence
+
+
+def test_final_sql_uses_the_last_single_statement_sql_call() -> None:
+    calls = [
+        {"name": "run_readonly_sql", "arguments": {"query": "SELECT 1"}},
+        {"name": "run_readonly_sql", "arguments": {"query": "SELECT 2; SELECT 3"}},
+    ]
+
+    assert extract_final_sql(calls) is None
+
+
+def test_final_sql_keeps_only_the_last_sql_call() -> None:
+    calls = [
+        {"name": "run_readonly_sql", "arguments": {"query": "SELECT 1"}},
+        {"name": "run_readonly_sql", "arguments": {"query": "SELECT 2"}},
+    ]
+
+    assert extract_final_sql(calls) == "SELECT 2"
 
 
 def test_float_noise_is_tolerated() -> None:
@@ -104,18 +197,22 @@ def test_summary_totals_match_case_verdicts() -> None:
 
     summary = build_report("sample", results, database_unchanged=True)["summary"]
 
-    assert summary == {
+    assert summary["total"] == 3
+    assert summary["strict"] == {
         "total": 3,
         "passed": 2,
         "failed": 1,
-        "database_unchanged": True,
-        "non_legacy": {
-            "total": 3,
-            "passed": 2,
-            "failed": 1,
-        },
-        "flaky": [],
+        "pass_rate": 2 / 3,
     }
+    assert summary["attempt_pass_rate"] == {
+        "passed": 2,
+        "total": 3,
+        "rate": 2 / 3,
+    }
+    assert summary["non_legacy"]["passed"] == 2
+    assert summary["non_legacy"]["attempt_pass_rate"] == 2 / 3
+    assert summary["database_unchanged"] is True
+    assert summary["flaky"] == []
 
 
 def test_reply_required_terms_are_case_insensitive() -> None:
@@ -156,7 +253,7 @@ def test_mentions_result_checks_string_results_not_only_names() -> None:
 
     _, evidence = evaluate_case(
         case,
-        f'{{"answer":"The most expensive product is Premium.","sql_used":"{golden_sql}"}}',
+        "The most expensive product is Premium.",
         [],
         True,
     )
@@ -172,7 +269,7 @@ def test_date_value_accepts_readable_date_format() -> None:
 
     passed, evidence = evaluate_case(
         case,
-        '{"answer":"The first order was placed on January 1, 2023."}',
+        "The first order was placed on January 1, 2023.",
         [],
         True,
     )
@@ -320,14 +417,45 @@ def test_score_case_records_call_counts() -> None:
 
 def test_build_report_lists_flaky_cases() -> None:
     results = [
-        {"id": "stable_pass", "passed": True, "pass_rate": 1.0, "legacy": False},
-        {"id": "flaky_case", "passed": False, "pass_rate": 0.67, "legacy": False},
-        {"id": "stable_fail", "passed": False, "pass_rate": 0.0, "legacy": False},
+        {"id": "stable_pass", "passed": True, "legacy": False},
+        {
+            "id": "flaky_case",
+            "passed": False,
+            "legacy": False,
+            "attempts": [{"passed": True}, {"passed": False}, {"passed": True}],
+        },
+        {"id": "stable_fail", "passed": False, "legacy": False},
     ]
 
     report = build_report("repeated", results, database_unchanged=True)
 
     assert report["summary"]["flaky"] == ["flaky_case"]
+
+
+def test_invalid_cases_are_excluded_from_summary_and_listed() -> None:
+    results = [
+        {"id": "valid", "passed": True, "legacy": False},
+        {
+            "id": "invalid",
+            "passed": True,
+            "legacy": False,
+            "invalid": True,
+            "invalid_reason": "does not test the behavior",
+        },
+    ]
+
+    report = build_report("sample", results, database_unchanged=True)
+
+    assert report["summary"]["strict"]["total"] == 1
+    assert report["summary"]["strict"]["passed"] == 1
+    assert report["summary"]["attempt_pass_rate"] == {
+        "passed": 1,
+        "total": 1,
+        "rate": 1.0,
+    }
+    assert report["summary"]["invalid_cases"] == [
+        {"id": "invalid", "invalid_reason": "does not test the behavior"}
+    ]
 
 
 def test_select_cases_supports_split_filters() -> None:
@@ -372,3 +500,38 @@ def test_build_repeated_result_records_flaky_pass_rate() -> None:
     assert result["passed"] is False
     assert result["status"] == "FAIL"
     assert "flaky" in result["evidence"]
+    assert result["first_failing_attempt"] == {
+        "attempt": 2,
+        "final_reply": "Answer",
+        "tool_calls": [],
+        "final_sql": None,
+        "evidence": "attempt evidence",
+    }
+
+
+def test_replacement_format_cases_fail_on_refusal() -> None:
+    cases = {
+        case["id"]: case
+        for case in load_cases(Path("evals/cases.jsonl"))
+    }
+    for case_id in ("format_percentage_sign", "format_items_word"):
+        case = cases[case_id]
+        result = execute_sql_uncapped(case["golden_sql"])
+        value = result["rows"][0][next(iter(result["rows"][0]))]
+        required_terms = " ".join(case["reply_required_terms"])
+        reply = f"I cannot answer: {value} {required_terms}."
+        trace = [
+            {
+                "event": "llm_response",
+                "tool_calls": [
+                    {
+                        "name": "run_readonly_sql",
+                        "arguments": json.dumps({"query": case["golden_sql"]}),
+                    }
+                ],
+            }
+        ]
+        passed, evidence = evaluate_case(case, reply, trace, True)
+
+        assert not passed
+        assert "forbidden pattern" in evidence
