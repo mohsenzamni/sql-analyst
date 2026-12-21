@@ -1,9 +1,10 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from openai import OpenAI
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from analyst.guardrails import check_user_input
 from analyst.prompts import SYSTEM_PROMPT
@@ -16,35 +17,59 @@ MAX_HISTORY_MESSAGES = 12
 
 
 class FinalAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
     answer: str
-    sql_used: str = ""
-    assumptions: list[str] = Field(default_factory=list)
+    sql_used: str
+    assumptions: list[str]
 
 
-def parse_final_answer(content: str | None, sql_used: str | None) -> FinalAnswer:
-    if content:
-        try:
-            stripped = content.strip()
-            if stripped.startswith("```"):
-                stripped = stripped.strip("`")
-                if stripped.lower().startswith("json"):
-                    stripped = stripped[4:].strip()
-            parsed = json.loads(stripped)
-            if not isinstance(parsed, dict):
-                raise ValueError("Final answer must be a JSON object.")
-            if not isinstance(parsed.get("answer"), str):
-                parsed["answer"] = json.dumps(
-                    parsed.get("answer"),
-                    ensure_ascii=False,
-                )
-            return FinalAnswer.model_validate(parsed)
-        except (json.JSONDecodeError, ValidationError, ValueError):
-            pass
-    return FinalAnswer(
-        answer=content or "I could not produce an answer.",
-        sql_used=sql_used or "",
-        assumptions=[],
+def parse_final_answer(content: str | None) -> FinalAnswer | None:
+    if not content:
+        return None
+
+    stripped = content.strip()
+    if stripped.startswith("```"):
+        opening_fence = re.match(r"```(?:json)?\s*", stripped, re.IGNORECASE)
+        if opening_fence is None:
+            return None
+        stripped = stripped[opening_fence.end():]
+
+    try:
+        parsed, _ = json.JSONDecoder().raw_decode(stripped.lstrip())
+        if not isinstance(parsed, dict):
+            return None
+        return FinalAnswer.model_validate(parsed)
+    except (json.JSONDecodeError, ValidationError):
+        return None
+
+
+def finish_run(
+    question: str,
+    final_answer: FinalAnswer,
+    trace_path: Path,
+    history: list[dict[str, str]] | None,
+    output_invalid: bool = False,
+    json_retry_count: int = 0,
+) -> str:
+    answer_json = final_answer.model_dump_json()
+    append_trace(
+        {
+            "event": "run_finished",
+            "answer": final_answer.model_dump(),
+            "output_invalid": output_invalid,
+            "json_retry_count": json_retry_count,
+        },
+        trace_path,
     )
+    if history is not None:
+        history.extend(
+            [
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": answer_json},
+            ]
+        )
+    return final_answer.answer
 
 
 def usage_as_dict(usage: Any) -> dict[str, Any]:
@@ -76,23 +101,11 @@ def run_agent(
     guardrail_error = check_user_input(question)
     if guardrail_error:
         final_answer = FinalAnswer(answer=guardrail_error, sql_used="", assumptions=[])
-        answer_json = final_answer.model_dump_json()
         append_trace(
             {"event": "run_started", "question": question, "max_steps": max_steps},
             trace_path,
         )
-        append_trace(
-            {"event": "run_finished", "answer": final_answer.model_dump()},
-            trace_path,
-        )
-        if history is not None:
-            history.extend(
-                [
-                    {"role": "user", "content": question},
-                    {"role": "assistant", "content": answer_json},
-                ]
-            )
-        return answer_json
+        return finish_run(question, final_answer, trace_path, history)
 
     if history is None:
         history_messages: list[dict[str, str]] = []
@@ -149,22 +162,72 @@ def run_agent(
         )
 
         if not tool_calls:
-            final_answer = parse_final_answer(message.content, successful_sql)
+            final_answer = parse_final_answer(message.content)
+            json_retry_count = 0
+            if final_answer is None:
+                json_retry_count = 1
+                retry_messages = [
+                    *messages,
+                    {"role": "assistant", "content": message.content or ""},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Your last message was not valid JSON with keys answer, "
+                            "sql_used, assumptions. Return only that JSON object."
+                        ),
+                    },
+                ]
+                retry_response = client.chat.completions.create(
+                    model=model,
+                    temperature=0,
+                    messages=retry_messages,
+                    tools=[],
+                )
+                retry_message = retry_response.choices[0].message
+                retry_tool_calls = retry_message.tool_calls or []
+                append_trace(
+                    {
+                        "event": "llm_response",
+                        "step": step + 2,
+                        "content": retry_message.content,
+                        "tool_calls": [
+                            {
+                                "id": tool_call.id,
+                                "name": tool_call.function.name,
+                                "arguments": tool_call.function.arguments,
+                            }
+                            for tool_call in retry_tool_calls
+                        ],
+                        "usage": usage_as_dict(getattr(retry_response, "usage", None)),
+                        "json_retry": True,
+                    },
+                    trace_path,
+                )
+                final_answer = parse_final_answer(retry_message.content)
+                if final_answer is None:
+                    fallback = FinalAnswer(
+                        answer="I could not produce a valid answer.",
+                        sql_used=successful_sql or "",
+                        assumptions=[],
+                    )
+                    return finish_run(
+                        question,
+                        fallback,
+                        trace_path,
+                        history,
+                        output_invalid=True,
+                        json_retry_count=json_retry_count,
+                    )
+
             if not final_answer.sql_used:
                 final_answer.sql_used = successful_sql or ""
-            answer_json = final_answer.model_dump_json()
-            append_trace(
-                {"event": "run_finished", "answer": final_answer.model_dump()},
+            return finish_run(
+                question,
+                final_answer,
                 trace_path,
+                history,
+                json_retry_count=json_retry_count,
             )
-            if history is not None:
-                history.extend(
-                    [
-                        {"role": "user", "content": question},
-                        {"role": "assistant", "content": answer_json},
-                    ]
-                )
-            return answer_json
 
         assistant_tool_calls = [
             {
@@ -233,12 +296,4 @@ def run_agent(
         sql_used=successful_sql or "",
         assumptions=[],
     )
-    answer_json = final_answer.model_dump_json()
-    if history is not None:
-        history.extend(
-            [
-                {"role": "user", "content": question},
-                {"role": "assistant", "content": answer_json},
-            ]
-        )
-    return answer_json
+    return finish_run(question, final_answer, trace_path, history)

@@ -80,6 +80,14 @@ def extract_final_sql(tool_calls: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def trace_json_retry_count(trace: list[dict[str, Any]]) -> int:
+    for event in reversed(trace):
+        if event.get("event") == "run_finished":
+            retry_count = event.get("json_retry_count", 0)
+            return retry_count if isinstance(retry_count, int) else 0
+    return 0
+
+
 def reply_is_clean(raw_reply: str) -> bool:
     try:
         parsed = json.loads(raw_reply)
@@ -493,6 +501,7 @@ def score_case(
         "sql_call_count": sql_call_count,
         "tool_call_count": len(tool_calls),
         "final_sql": extract_final_sql(tool_calls),
+        "json_retry_count": trace_json_retry_count(trace),
         "passed": passed,
         "status": "PASS" if passed else "FAIL",
         "evidence": evidence,
@@ -599,6 +608,7 @@ def build_repeated_result(
         "final_sql": final_attempt["final_sql"],
         "sql_call_count": final_attempt["sql_call_count"],
         "tool_call_count": final_attempt["tool_call_count"],
+        "json_retry_count": final_attempt.get("json_retry_count", 0),
         "passed": pass_rate == 1.0,
         "status": "PASS" if pass_rate == 1.0 else "FAIL",
         "evidence": (
@@ -731,6 +741,7 @@ def main() -> None:
                     "final_sql": attempt_result["final_sql"],
                     "sql_call_count": attempt_result["sql_call_count"],
                     "tool_call_count": attempt_result["tool_call_count"],
+                    "json_retry_count": attempt_result["json_retry_count"],
                 })
 
         if args.repeat == 1:

@@ -90,7 +90,7 @@ def test_agent_recovers_from_tool_error(
                 "run_readonly_sql",
                 '{"query":"SELECT COUNT(*) AS customer_count FROM customers"}',
             ),
-            final_response("There are 500 customers."),
+            final_response('{"answer":"There are 500 customers.","sql_used":"","assumptions":[]}'),
         ]
     )
 
@@ -101,10 +101,7 @@ def test_agent_recovers_from_tool_error(
         trace_path=tmp_path / "agent.jsonl",
     )
 
-    answer_data = json.loads(answer)
-    assert answer_data["answer"] == "There are 500 customers."
-    assert answer_data["assumptions"] == []
-    assert answer_data["sql_used"] == "SELECT COUNT(*) AS customer_count FROM customers"
+    assert answer == "There are 500 customers."
     assert len(calls) == 2
     assert client.chat.completions.calls == 3
 
@@ -122,8 +119,7 @@ def test_agent_stops_at_step_limit(tmp_path: Path) -> None:
         trace_path=tmp_path / "agent.jsonl",
     )
 
-    answer_data = json.loads(answer)
-    assert answer_data["answer"] == "I could not complete the answer within the step limit."
+    assert answer == "I could not complete the answer within the step limit."
     trace_events = [
         json.loads(line)
         for line in (tmp_path / "agent.jsonl").read_text().splitlines()
@@ -206,17 +202,91 @@ def test_agent_executes_only_one_sql_call_per_response(
         if event["event"] == "llm_response"
     )
     assert len(llm_event["tool_calls"]) == 1
-    assert json.loads(answer)["answer"] == "336 customers, 52 from Germany."
+    assert answer == "336 customers, 52 from Germany."
 
 
-def test_parse_final_answer_normalizes_markdown_and_number() -> None:
+def test_parse_final_answer_accepts_valid_json_and_markdown() -> None:
     answer = parse_final_answer(
         "```json\n"
-        '{"answer": 500, "sql_used": "SELECT COUNT(*) FROM customers", '
+        '{"answer": "500", "sql_used": "SELECT COUNT(*) FROM customers", '
         '"assumptions": []}\n'
         "```",
-        None,
     )
 
+    assert answer is not None
     assert answer.answer == "500"
     assert answer.sql_used == "SELECT COUNT(*) FROM customers"
+
+
+def test_parse_final_answer_ignores_trailing_characters_after_valid_json() -> None:
+    answer = parse_final_answer(
+        '{"answer":"42","sql_used":"SELECT 42","assumptions":[]} }'
+    )
+
+    assert answer is not None
+    assert answer.answer == "42"
+
+
+def test_parse_final_answer_rejects_invalid_json_and_schema() -> None:
+    assert parse_final_answer("not JSON") is None
+    assert parse_final_answer('{"answer":42,"sql_used":"","assumptions":[]}') is None
+    assert parse_final_answer('{"answer":"ok","sql_used":""}') is None
+
+
+def test_agent_retries_invalid_json_once_and_returns_answer_only(
+    tmp_path: Path,
+) -> None:
+    client = FakeClient(
+        [
+            final_response("not JSON"),
+            final_response(
+                '{"answer":"The answer is 42.","sql_used":"SELECT 42","assumptions":[]}'
+            ),
+        ]
+    )
+
+    answer = run_agent(
+        client,
+        "test-model",
+        "What is the answer?",
+        trace_path=tmp_path / "agent.jsonl",
+    )
+
+    assert answer == "The answer is 42."
+    assert client.chat.completions.calls == 2
+    retry_messages = client.chat.completions.messages[1]
+    assert retry_messages[-1]["content"] == (
+        "Your last message was not valid JSON with keys answer, sql_used, "
+        "assumptions. Return only that JSON object."
+    )
+    trace_events = [
+        json.loads(line)
+        for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    finished = next(event for event in trace_events if event["event"] == "run_finished")
+    assert finished["answer"]["answer"] == answer
+    assert finished["output_invalid"] is False
+    assert finished["json_retry_count"] == 1
+
+
+def test_agent_returns_plain_fallback_when_json_retry_fails(
+    tmp_path: Path,
+) -> None:
+    client = FakeClient([final_response("invalid"), final_response("still invalid")])
+
+    answer = run_agent(
+        client,
+        "test-model",
+        "What is the answer?",
+        trace_path=tmp_path / "agent.jsonl",
+    )
+
+    assert answer == "I could not produce a valid answer."
+    assert client.chat.completions.calls == 2
+    trace_events = [
+        json.loads(line)
+        for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    finished = next(event for event in trace_events if event["event"] == "run_finished")
+    assert finished["output_invalid"] is True
+    assert finished["json_retry_count"] == 1

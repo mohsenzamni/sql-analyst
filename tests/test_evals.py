@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from evals.generate_decision_log import generate_decision_log
+from evals.rescore import raw_final_reply
 from evals.run_evals import evaluate_case
 from evals.scorers import load_cases
 
@@ -110,6 +111,33 @@ def test_evaluate_case_fails_when_unexpected_tool_is_called() -> None:
 
     assert not passed
     assert "called ['list_tables']" in evidence
+
+
+def test_rescore_uses_user_facing_reply_from_new_trace() -> None:
+    trace = [
+        {
+            "event": "llm_response",
+            "content": '{"answer":"Clean answer.","sql_used":"","assumptions":[]}',
+        },
+        {
+            "event": "run_finished",
+            "answer": {
+                "answer": "Clean answer.",
+                "sql_used": "",
+                "assumptions": [],
+            },
+            "json_retry_count": 0,
+        },
+    ]
+
+    assert raw_final_reply(trace, "fallback") == "Clean answer."
+
+
+def test_rescore_keeps_raw_reply_for_legacy_trace() -> None:
+    raw_reply = '{"answer":"Clean answer.","sql_used":"","assumptions":[]}'
+    trace = [{"event": "llm_response", "content": raw_reply}]
+
+    assert raw_final_reply(trace, "fallback") == raw_reply
 
 
 def test_decision_log_leaves_learning_fields_blank() -> None:

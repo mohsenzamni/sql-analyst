@@ -415,6 +415,31 @@ def test_score_case_records_call_counts() -> None:
     assert result["tool_call_count"] == 2
 
 
+def test_score_case_records_json_retry_count() -> None:
+    case = {
+        "id": "sample",
+        "input": "Sample",
+        "pass_condition": "Pass.",
+        "checks": ["nonempty_reply"],
+        "golden_sql": None,
+    }
+    trace = [
+        {
+            "event": "run_finished",
+            "answer": {
+                "answer": "Done.",
+                "sql_used": "",
+                "assumptions": [],
+            },
+            "json_retry_count": 1,
+        }
+    ]
+
+    result = score_case(case, "Done.", trace, True)
+
+    assert result["json_retry_count"] == 1
+
+
 def test_build_report_lists_flaky_cases() -> None:
     results = [
         {"id": "stable_pass", "passed": True, "legacy": False},
@@ -490,6 +515,7 @@ def test_build_repeated_result_records_flaky_pass_rate() -> None:
             "final_sql": None,
             "sql_call_count": 0,
             "tool_call_count": 0,
+            "json_retry_count": int(attempt == 2),
         }
         for attempt, passed in [(1, True), (2, False), (3, True)]
     ]
@@ -500,6 +526,12 @@ def test_build_repeated_result_records_flaky_pass_rate() -> None:
     assert result["passed"] is False
     assert result["status"] == "FAIL"
     assert "flaky" in result["evidence"]
+    assert result["json_retry_count"] == 0
+    assert [attempt["json_retry_count"] for attempt in result["attempts"]] == [
+        0,
+        1,
+        0,
+    ]
     assert result["first_failing_attempt"] == {
         "attempt": 2,
         "final_reply": "Answer",
