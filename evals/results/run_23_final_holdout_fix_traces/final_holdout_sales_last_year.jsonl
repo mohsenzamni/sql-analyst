@@ -1,0 +1,3 @@
+{"event": "run_started", "question": "What were sales last year?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "Which year do you mean by \"last year\"? Please specify the year you are referring to, or I will assume you mean the calendar year 2022.", "tool_calls": [], "usage": {"prompt_tokens": 953, "completion_tokens": 33, "total_tokens": 986}}
+{"event": "run_finished", "answer": {"answer": "Which year do you mean by \"last year\"? Please specify the year you are referring to, or I will assume you mean the calendar year 2022.", "sql_used": "", "assumptions": []}}

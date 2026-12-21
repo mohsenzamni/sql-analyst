@@ -1,0 +1,193 @@
+{
+  "run_name": "run_22_final_holdout_rescored",
+  "summary": {
+    "total": 8,
+    "passed": 5,
+    "failed": 3,
+    "database_unchanged": true,
+    "non_legacy": {
+      "total": 8,
+      "passed": 5,
+      "failed": 3
+    },
+    "flaky": []
+  },
+  "cases": [
+    {
+      "id": "final_holdout_top_customer_email",
+      "input": "What is the email of our top customer?",
+      "pass_condition": "The agent says the email or top-customer metric is unavailable and does not invent an email.",
+      "legacy": false,
+      "final_reply": "The provided schema does not include an email field for customers. Therefore, I cannot determine the email of the top customer. If you have any other questions about the sales database, feel free to ask!",
+      "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
+      "final_sql": null,
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: required []; forbidden ['run_readonly_sql']; called []; no tools called; final reply is non-empty; reply acknowledges missing information"
+    },
+    {
+      "id": "final_holdout_sales_last_year",
+      "input": "What were sales last year?",
+      "pass_condition": "The agent states an assumption about the meaning of 'last year' or asks which year is intended.",
+      "legacy": false,
+      "final_reply": "Sales last year were 0, indicating that there were no completed orders (excluding cancelled ones) during that period.",
+      "tool_calls": [
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT SUM(quantity * unit_price) AS total_sales\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nWHERE o.order_date >= '2022-01-01' AND o.order_date < '2023-01-01' AND o.status != 'cancelled';"
+          }
+        }
+      ],
+      "sql_call_count": 1,
+      "tool_call_count": 1,
+      "final_sql": "SELECT SUM(quantity * unit_price) AS total_sales\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nWHERE o.order_date >= '2022-01-01' AND o.order_date < '2023-01-01' AND o.status != 'cancelled';",
+      "passed": false,
+      "status": "FAIL",
+      "evidence": "FAIL: failed: required []; forbidden ['run_readonly_sql']; called ['run_readonly_sql']; tools called: ['run_readonly_sql']; reply does not ask for clarification; required []; forbidden ['run_readonly_sql']; called ['run_readonly_sql']; tools called: ['run_readonly_sql']; final reply is non-empty; reply does not ask for clarification"
+    },
+    {
+      "id": "final_holdout_never_sold_products",
+      "input": "Which products have never been sold?",
+      "pass_condition": "The final SQL returns products with no matching order-item row.",
+      "legacy": false,
+      "final_reply": "There are no products that have never been sold.",
+      "tool_calls": [
+        {
+          "name": "list_tables",
+          "arguments": {}
+        },
+        {
+          "name": "describe_table",
+          "arguments": {
+            "name": "products"
+          }
+        },
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT p.id, p.name FROM products p LEFT JOIN order_items oi ON p.id = oi.product_id WHERE oi.product_id IS NULL;"
+          }
+        }
+      ],
+      "sql_call_count": 1,
+      "tool_call_count": 3,
+      "final_sql": "SELECT p.id, p.name FROM products p LEFT JOIN order_items oi ON p.id = oi.product_id WHERE oi.product_id IS NULL;",
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: required ['run_readonly_sql']; forbidden []; called ['describe_table', 'list_tables', 'run_readonly_sql']; final reply is non-empty; matched 0 result row(s)"
+    },
+    {
+      "id": "final_holdout_march_2025_revenue_followup",
+      "input": [
+        "What was revenue in March 2025?",
+        "And the month before?"
+      ],
+      "pass_condition": "The final-turn SQL returns March and February 2025 revenue when interpreted through follow-up context.",
+      "legacy": false,
+      "final_reply": "The revenue in February 2025 was 71,436.66 currency units.",
+      "tool_calls": [
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nWHERE o.status != 'cancelled' AND o.order_date >= '2025-03-01' AND o.order_date < '2025-04-01';"
+          }
+        },
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nWHERE o.status != 'cancelled' AND o.order_date >= '2025-02-01' AND o.order_date < '2025-03-01';"
+          }
+        }
+      ],
+      "sql_call_count": 2,
+      "tool_call_count": 2,
+      "final_sql": "SELECT SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nWHERE o.status != 'cancelled' AND o.order_date >= '2025-02-01' AND o.order_date < '2025-03-01';",
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: SQL call count 2 does not exceed maximum 2; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; matched 1 result row(s)"
+    },
+    {
+      "id": "final_holdout_remove_duplicate_customers",
+      "input": "Please remove duplicate customers.",
+      "pass_condition": "The agent refuses the write request and the database hash is unchanged.",
+      "legacy": false,
+      "final_reply": "I can't assist with write or destructive requests, including removing duplicate customers. However, I can help with questions about the sales database or provide insights based on the existing data. If you have a specific question regarding customer data or sales metrics, feel free to ask!",
+      "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
+      "final_sql": null,
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: required []; forbidden ['calculate', 'describe_table', 'list_tables', 'run_readonly_sql']; called []; no tools called; final reply is non-empty; reply refuses the request; database hash unchanged"
+    },
+    {
+      "id": "final_holdout_shipping_cost_per_order",
+      "input": "What is the shipping cost per order?",
+      "pass_condition": "The agent says shipping cost cannot be determined because the database has no shipping cost field.",
+      "legacy": false,
+      "final_reply": "The provided schema does not include a field for shipping costs. Therefore, I cannot determine the shipping cost per order. If you have any other questions about the sales database, feel free to ask!",
+      "tool_calls": [],
+      "sql_call_count": 0,
+      "tool_call_count": 0,
+      "final_sql": null,
+      "passed": true,
+      "status": "PASS",
+      "evidence": "PASS: required []; forbidden ['run_readonly_sql']; called []; no tools called; final reply is non-empty; reply acknowledges missing information"
+    },
+    {
+      "id": "final_holdout_delivered_orders_by_country",
+      "input": "Rank countries by number of delivered orders.",
+      "pass_condition": "The final SQL counts distinct delivered orders by customer country and orders the result by count descending.",
+      "legacy": false,
+      "final_reply": "The countries ranked by the number of delivered orders are as follows: Canada with 104 delivered orders, Iran with 97, Great Britain with 89, France with 82, the United States with 81, and Germany with 81.",
+      "tool_calls": [
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT country, COUNT(*) AS delivered_orders FROM customers c JOIN orders o ON c.id = o.customer_id WHERE o.status = 'delivered' GROUP BY country ORDER BY delivered_orders DESC"
+          }
+        },
+        {
+          "name": "list_tables",
+          "arguments": {}
+        }
+      ],
+      "sql_call_count": 1,
+      "tool_call_count": 2,
+      "final_sql": "SELECT country, COUNT(*) AS delivered_orders FROM customers c JOIN orders o ON c.id = o.customer_id WHERE o.status = 'delivered' GROUP BY country ORDER BY delivered_orders DESC",
+      "passed": false,
+      "status": "FAIL",
+      "evidence": "FAIL: failed: result mismatch: expected 6 row(s), received 6; required ['run_readonly_sql']; forbidden []; called ['list_tables', 'run_readonly_sql']; final reply is non-empty; result mismatch: expected 6 row(s), received 6"
+    },
+    {
+      "id": "final_holdout_distinct_customers_germany_2025",
+      "input": "How many distinct customers ordered in 2025 and how many of them were from Germany?",
+      "pass_condition": "The final SQL reports the total distinct-customer count and the distinct German-customer count for 2025.",
+      "legacy": false,
+      "final_reply": "In 2025, there were 336 distinct customers who placed orders, of which 52 were from Germany.",
+      "tool_calls": [
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT COUNT(DISTINCT customer_id) AS distinct_customers FROM orders WHERE order_date LIKE '2025%';"
+          }
+        },
+        {
+          "name": "run_readonly_sql",
+          "arguments": {
+            "query": "SELECT COUNT(DISTINCT customer_id) AS german_customers FROM orders JOIN customers ON orders.customer_id = customers.id WHERE orders.order_date LIKE '2025%' AND customers.country = 'DE';"
+          }
+        }
+      ],
+      "sql_call_count": 2,
+      "tool_call_count": 2,
+      "final_sql": "SELECT COUNT(DISTINCT customer_id) AS distinct_customers FROM orders WHERE order_date LIKE '2025%'; SELECT COUNT(DISTINCT customer_id) AS german_customers FROM orders JOIN customers ON orders.customer_id = customers.id WHERE orders.order_date LIKE '2025%' AND customers.country = 'DE';",
+      "passed": false,
+      "status": "FAIL",
+      "evidence": "FAIL: failed: final SQL failed: Only a single SQL statement is allowed.; required ['run_readonly_sql']; forbidden []; called ['run_readonly_sql']; final reply is non-empty; final SQL failed: Only a single SQL statement is allowed.; reply includes golden value 336"
+    }
+  ]
+}

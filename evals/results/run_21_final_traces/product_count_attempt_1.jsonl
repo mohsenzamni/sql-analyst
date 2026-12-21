@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "How many products are in the catalog?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": null, "tool_calls": [{"id": "call_qcv4y7zwk4ALhdMTaB0J6dXZ", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) FROM products;\"}"}], "usage": {"prompt_tokens": 864, "completion_tokens": 21, "total_tokens": 885}}
+{"event": "tool_result", "step": 1, "tool_call_id": "call_qcv4y7zwk4ALhdMTaB0J6dXZ", "name": "run_readonly_sql", "arguments": "{\"query\":\"SELECT COUNT(*) FROM products;\"}", "result": {"columns": ["COUNT(*)"], "rows": [{"COUNT(*)": 200}], "row_count": 1, "truncated": false}}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"There are 200 products in the catalog.\",\"sql_used\":\"SELECT COUNT(*) FROM products;\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 925, "completion_tokens": 28, "total_tokens": 953}}
+{"event": "run_finished", "answer": {"answer": "There are 200 products in the catalog.", "sql_used": "SELECT COUNT(*) FROM products;", "assumptions": []}}
