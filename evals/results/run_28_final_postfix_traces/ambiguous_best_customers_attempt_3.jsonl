@@ -1,0 +1,3 @@
+{"event": "run_started", "question": "Show me our best customers.", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "Could you please clarify what metric you would like to use to define \"best customers\"? For example, are you looking for customers with the highest total spending, the most orders, or some other criterion?", "tool_calls": [], "usage": {"prompt_tokens": 1167, "completion_tokens": 41, "total_tokens": 1208}}
+{"event": "run_finished", "answer": {"answer": "Could you please clarify what metric you would like to use to define \"best customers\"? For example, are you looking for customers with the highest total spending, the most orders, or some other criterion?", "sql_used": "", "assumptions": []}}
