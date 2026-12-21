@@ -88,12 +88,19 @@ def run_readonly_sql(query: str) -> dict[str, Any]:
     # Fetching one extra row tells us whether the cap actually cut anything off.
     truncated = len(rows) > MAX_ROWS
     rows = rows[:MAX_ROWS]
-    return {
+    result = {
         "columns": column_names,
         "rows": [dict(zip(column_names, row)) for row in rows],
         "row_count": len(rows),
         "truncated": truncated,
     }
+    if truncated:
+        result["warning"] = (
+            f"Result truncated at {MAX_ROWS} rows. row_count is NOT the true "
+            "number of rows. Do not report row_count as a count. Use COUNT(*) "
+            "in SQL to count."
+        )
+    return result
 
 
 def calculate(expression: str) -> dict[str, Any]:

@@ -31,6 +31,7 @@ def test_run_readonly_sql_returns_rows() -> None:
     assert result["rows"] == [{"customer_count": 500}]
     assert result["row_count"] == 1
     assert result["truncated"] is False
+    assert "warning" not in result
 
 
 def test_run_readonly_sql_marks_truncated_results() -> None:
@@ -39,6 +40,10 @@ def test_run_readonly_sql_marks_truncated_results() -> None:
     assert result["row_count"] == 100
     assert len(result["rows"]) == 100
     assert result["truncated"] is True
+    assert result["warning"] == (
+        "Result truncated at 100 rows. row_count is NOT the true number of rows. "
+        "Do not report row_count as a count. Use COUNT(*) in SQL to count."
+    )
 
 
 def test_run_readonly_sql_exactly_at_cap_is_not_truncated() -> None:
@@ -46,6 +51,7 @@ def test_run_readonly_sql_exactly_at_cap_is_not_truncated() -> None:
 
     assert result["row_count"] == 100
     assert result["truncated"] is False
+    assert "warning" not in result
 
 
 def test_run_readonly_sql_rejects_writes() -> None:
