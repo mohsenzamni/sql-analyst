@@ -27,6 +27,10 @@ python cli.py
 
 Ask questions about the sales data at the prompt. Type `exit` or `quit` to leave.
 
+When an answer uses no tools, the agent asks the model once to review unsupported
+claims about database records, provided a loop step remains. The review may use
+tools and adds a model call; it does not guarantee that the answer is correct.
+
 ## Tools
 
 - `list_tables`: list the database's tables.

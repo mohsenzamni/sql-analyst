@@ -34,6 +34,7 @@ def main() -> None:
         raise SystemExit(1)
 
     client = OpenAI(api_key=api_key, base_url=base_url)
+    # list of dicts (like java: Map<String, String>) with "role" and "content" keys, passed to the model for context.
     history: list[dict[str, str]] = []
     print("SQL Analyst. Type 'exit' or 'quit' to leave.")
     while True:

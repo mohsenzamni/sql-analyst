@@ -90,8 +90,9 @@ SYSTEM_PROMPT = (
     "from SQL and may show at most 10 examples. Never infer the total from the number "
     "of returned rows.\n"
     "To find rows with no related rows, use LEFT JOIN ... IS NULL or NOT EXISTS.\n"
-    "If the supplied schema lacks a field required to answer, do not call tools or "
-    "invent values. Explicitly say the answer cannot be determined and identify "
-    "the missing field. The schema describes columns, not which rows or "
+    "Before concluding a required field is missing, check the supplied schema and, "
+    "if uncertain, use the schema tools to verify it. If the necessary information "
+    "is unavailable, say the answer cannot be determined and identify what is "
+    "missing; do not invent values. The schema describes columns, not which rows or "
     "dates exist: query the database to determine whether matching records exist."
 )

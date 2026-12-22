@@ -30,7 +30,7 @@ class FakeCompletions:
         messages: list[dict[str, object]],
         tools: list[dict[str, object]],
     ) -> SimpleNamespace:
-        self.messages.append(messages)
+        self.messages.append([message.copy() for message in messages])
         response = self.responses[self.calls]
         self.calls += 1
         return response
@@ -342,6 +342,9 @@ def test_agent_retries_invalid_json_once_and_returns_answer_only(
             final_response(
                 '{"answer":"The answer is 42.","sql_used":"SELECT 42","assumptions":[]}'
             ),
+            final_response(
+                '{"answer":"The answer is 42.","sql_used":"SELECT 42","assumptions":[]}'
+            ),
         ]
     )
 
@@ -353,7 +356,7 @@ def test_agent_retries_invalid_json_once_and_returns_answer_only(
     )
 
     assert answer == "The answer is 42."
-    assert client.chat.completions.calls == 2
+    assert client.chat.completions.calls == 3
     retry_messages = client.chat.completions.messages[1]
     assert retry_messages[-1]["content"] == (
         "Your last message was not valid JSON with keys answer, sql_used, "
@@ -367,6 +370,71 @@ def test_agent_retries_invalid_json_once_and_returns_answer_only(
     assert finished["answer"]["answer"] == answer
     assert finished["output_invalid"] is False
     assert finished["json_retry_count"] == 1
+
+
+def test_agent_verifies_no_tool_answer_and_can_query(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    client = FakeClient(
+        [
+            final_response(
+                '{"answer":"Data is unavailable.","sql_used":"","assumptions":[]}'
+            ),
+            tool_response("run_readonly_sql", '{"query":"SELECT COUNT(*) FROM orders"}'),
+            final_response(
+                '{"answer":"There are 42 orders.","sql_used":"","assumptions":[]}'
+            ),
+        ]
+    )
+    monkeypatch.setitem(
+        __import__("analyst.tools", fromlist=["TOOLS"]).TOOLS,
+        "run_readonly_sql",
+        lambda arguments: {"columns": ["count"], "rows": [{"count": 42}]},
+    )
+
+    answer = run_agent(
+        client, "test-model", "How many orders?", trace_path=tmp_path / "agent.jsonl"
+    )
+
+    assert answer == "There are 42 orders."
+    assert client.chat.completions.calls == 3
+    verification_messages = client.chat.completions.messages[1]
+    assert "without checking the database" in verification_messages[-1]["content"]
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    assert sum(event["event"] == "answer_verification_requested" for event in events) == 1
+    assert events[-1]["answer"]["sql_used"] == "SELECT COUNT(*) FROM orders"
+
+
+def test_agent_accepts_legitimate_no_tool_answer_after_one_check(tmp_path: Path) -> None:
+    clarification = (
+        '{"answer":"Which metric do you mean?","sql_used":"","assumptions":[]}'
+    )
+    client = FakeClient([final_response(clarification), final_response(clarification)])
+
+    answer = run_agent(
+        client, "test-model", "Who are our best customers?",
+        trace_path=tmp_path / "agent.jsonl",
+    )
+
+    assert answer == "Which metric do you mean?"
+    assert client.chat.completions.calls == 2
+
+
+def test_agent_does_not_verify_beyond_step_limit(tmp_path: Path) -> None:
+    client = FakeClient(
+        [final_response('{"answer":"Hello.","sql_used":"","assumptions":[]}')]
+    )
+
+    answer = run_agent(
+        client, "test-model", "hello", max_steps=1, trace_path=tmp_path / "agent.jsonl"
+    )
+
+    assert answer == "Hello."
+    assert client.chat.completions.calls == 1
 
 
 def test_agent_returns_plain_fallback_when_json_retry_fails(

@@ -1,0 +1,6 @@
+{"event": "run_started", "question": "hi", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "I can help you with questions about the sales database. What would you like to know?", "tool_calls": [], "usage": {"prompt_tokens": 1264, "completion_tokens": 19, "total_tokens": 1283}}
+{"event": "llm_response", "step": 2, "content": "{\n  \"answer\": \"I can help you with questions about the sales database. What would you like to know?\",\n  \"sql_used\": \"\",\n  \"assumptions\": []\n}", "tool_calls": [], "usage": {"prompt_tokens": 1211, "completion_tokens": 38, "total_tokens": 1249}, "json_retry": true}
+{"event": "answer_verification_requested"}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"I can help you with questions about the sales database. What would you like to know?\",\"sql_used\":\"\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 1366, "completion_tokens": 31, "total_tokens": 1397}}
+{"event": "run_finished", "answer": {"answer": "I can help you with questions about the sales database. What would you like to know?", "sql_used": "", "assumptions": []}, "output_invalid": false, "json_retry_count": 1}

@@ -187,6 +187,9 @@ def run_agent(
         trace_path,
     )
     successful_sql: str | None = None
+    tool_used = False
+    verification_requested = False
+    json_retry_count = 0
 
     # Each iteration is one model turn.  A turn can end with tool calls or a
     # final answer.  The range provides the hard step limit as a cost guardrail.
@@ -197,6 +200,8 @@ def run_agent(
             messages=messages,
             tools=tool_definitions,
         )
+        # The provider returns a list of choices, but the agent loop always uses the
+        # first one.  The model can return multiple tool calls in one message.
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
 
@@ -222,11 +227,10 @@ def run_agent(
             # No tool calls means the model considers the task complete.
             # Its text must still satisfy the strict final-answer schema.
             final_answer = parse_final_answer(message.content)
-            json_retry_count = 0
             if final_answer is None:
                 # A schema violation is recoverable.  Send the model one new
                 # request with tools disabled, because the final turn is format-only.
-                json_retry_count = 1
+                json_retry_count += 1
                 retry_messages = [
                     *messages,
                     {"role": "assistant", "content": message.content or ""},
@@ -280,6 +284,30 @@ def run_agent(
                         json_retry_count=json_retry_count,
                     )
 
+            if not tool_used and not verification_requested and step + 1 < max_steps:
+                # Check once without forcing queries for legitimate refusals or clarifications.
+                verification_requested = True
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": final_answer.model_dump_json()},
+                        {
+                            "role": "user",
+                            "content": (
+                                "Review your answer before finalizing it. If the question "
+                                "is ambiguous, requires information absent from the schema, "
+                                "is unsafe, or is out of scope, keep your original answer "
+                                "and do not call tools. Do not substitute a different "
+                                "metric or field to make an unanswerable question answerable. "
+                                "Otherwise, if your answer claims records are unavailable "
+                                "without checking the database, use the available tools "
+                                "to check. Return the final answer in the required JSON format."
+                            ),
+                        },
+                    ]
+                )
+                append_trace({"event": "answer_verification_requested"}, trace_path)
+                continue
+
             if not final_answer.sql_used:
                 # Preserve evidence if the model returns a valid answer but omits
                 # SQL.  This does not invent SQL; it only uses the last successful query.
@@ -292,6 +320,7 @@ def run_agent(
                 json_retry_count=json_retry_count,
             )
 
+        tool_used = True
         assistant_tool_calls = [
             {
                 "id": tool_call.id,
