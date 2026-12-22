@@ -1,3 +1,9 @@
+"""Interactive command-line chat for the SQL Analyst.
+
+This is the user-facing read/evaluate/print loop.  It owns no SQL or model logic:
+configuration and database operations are delegated to ``run_agent`` and its tools.
+"""
+
 import os
 import sys
 
@@ -9,6 +15,7 @@ from analyst.guardrails import check_user_input
 
 
 def main() -> None:
+    """Keep an interactive read-print loop and pass follow-ups through shared history."""
     load_dotenv()
     api_key = os.getenv("LLM_API_KEY")
     base_url = os.getenv("LLM_BASE_URL")

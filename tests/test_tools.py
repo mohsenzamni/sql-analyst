@@ -1,3 +1,10 @@
+"""Unit tests for database tools and the safe arithmetic calculator.
+
+The tests verify schema discovery, result capping, write rejection, and safe
+expression parsing against the seeded SQLite database.  A write test is real:
+it tries SQL or uses a read-only connection and asserts that it cannot succeed.
+"""
+
 import sqlite3
 
 from analyst.tools import calculate, describe_table, list_tables, run_readonly_sql

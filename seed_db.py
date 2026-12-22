@@ -1,3 +1,10 @@
+"""Generate a deterministic SQLite sample database for the SQL Analyst project.
+
+Running this file deletes the existing ``data/shop.db`` and recreates it from
+fixed constants and a seeded random generator.  The seed makes evaluations
+reproducible, while foreign keys and realistic row counts support SQL practice.
+"""
+
 import random
 import sqlite3
 from pathlib import Path
@@ -10,6 +17,12 @@ CATEGORIES = ("Electronics", "Books", "Home", "Sports", "Clothing")
 
 
 def seed_database() -> None:
+    """Create the four business tables and populate them with reproducible data.
+
+    The function uses one SQLite transaction and parameterized inserts.  In Java
+    terms, this resembles a setup/fixture class that creates tables and executes
+    prepared insert batches.
+    """
     random.seed(SEED)
     db_path = Path("data") / "shop.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)

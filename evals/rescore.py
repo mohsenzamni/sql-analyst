@@ -1,3 +1,10 @@
+"""Re-score a saved evaluation run without calling the LLM again.
+
+This utility is useful after changing scorer logic: old reply and trace files
+can be read, re-evaluated, and written under a new run name while the database
+and model provider remain untouched.
+"""
+
 import argparse
 import json
 import re
@@ -18,6 +25,7 @@ CASES_PATH = PROJECT_ROOT / "evals" / "cases.jsonl"
 
 
 def raw_final_reply(trace: list[dict[str, Any]], fallback: str) -> str:
+    """Recover the natural-language answer from a trace, with a saved fallback."""
     for event in reversed(trace):
         if event.get("event") != "run_finished":
             continue

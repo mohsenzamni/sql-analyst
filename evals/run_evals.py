@@ -1,3 +1,15 @@
+"""Evaluation runner and deterministic case-level reply scorer.
+
+The runner maps each JSONL scenario to one or more agent executions, writes
+JSON reports, and stores JSONL traces.  It intentionally uses no agent framework:
+it calls ``run_agent`` directly and evaluates saved outputs.
+
+An evaluation case is a JSON object with an ``id``, ``input`` (one string or
+multiple turn strings), ``checks``, ``pass_condition``, ``golden_sql``, and
+tool/format constraints.  The ``checks`` list selects deterministic assertions
+in ``evaluate_case``; it is therefore both data and test configuration.
+"""
+
 import argparse
 import json
 import math
@@ -34,6 +46,7 @@ NUMBER_PATTERN = re.compile(r"(?<![\w])[-+]?\d[\d,]*(?:\.\d+)?%?")
 
 
 def parse_reply(raw_reply: str) -> str:
+    """Extract natural-language text from a structured final answer."""
     try:
         parsed = json.loads(raw_reply)
     except json.JSONDecodeError:
@@ -44,6 +57,7 @@ def parse_reply(raw_reply: str) -> str:
 
 
 def parse_tool_arguments(raw_arguments: str) -> Any:
+    """Decode a tool argument JSON string, retaining invalid text for diagnosis."""
     try:
         return json.loads(raw_arguments)
     except json.JSONDecodeError:
@@ -51,6 +65,7 @@ def parse_tool_arguments(raw_arguments: str) -> Any:
 
 
 def collect_tool_calls(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Flatten model tool-call events into ordered name/argument records."""
     calls: list[dict[str, Any]] = []
     for event in trace:
         if event.get("event") != "llm_response":
@@ -68,6 +83,11 @@ def collect_tool_calls(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def extract_final_sql(tool_calls: list[dict[str, Any]]) -> str | None:
+    """Return the last valid SQL tool query, or ``None`` if none exists.
+
+    The search is reversed because a later retry is the SQL that represents the
+    agent's latest database evidence.
+    """
     for tool_call in reversed(tool_calls):
         if tool_call.get("name") != "run_readonly_sql":
             continue
@@ -102,6 +122,7 @@ def reply_is_clean(raw_reply: str) -> bool:
 
 
 def contains_number(text: str, expected_value: int | float) -> bool:
+    """Check whether reply text contains an exact integer or close float value."""
     for match in NUMBER_PATTERN.finditer(text):
         token = match.group().rstrip("%").replace(",", "")
         try:
@@ -123,6 +144,12 @@ def evaluate_case(
     database_unchanged: bool,
     tool_calls: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
+    """Run every deterministic check attached to one evaluation case.
+
+    The method behaves like a Java test assertion collector: it does not stop at
+    the first failure.  It records passed/failed evidence and combines failures
+    into one human-readable result.
+    """
     reply = parse_reply(raw_reply)
     lowered_reply = reply.lower()
     if tool_calls is None:
@@ -471,6 +498,7 @@ def score_case(
     database_unchanged: bool,
     tool_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """Create the saved per-case result object used by reports and comparisons."""
     if tool_calls is None:
         tool_calls = collect_tool_calls(trace)
     passed, evidence = evaluate_case(
@@ -514,6 +542,7 @@ def build_report(
     results: list[dict[str, Any]],
     database_unchanged: bool,
 ) -> dict[str, Any]:
+    """Calculate strict, attempt, non-legacy, flaky, and invalid-case metrics."""
     valid_results = [result for result in results if not result.get("invalid", False)]
     non_legacy = [
         result for result in valid_results
@@ -585,6 +614,7 @@ def select_cases(
     split: str | None,
     exclude_split: str | None,
 ) -> list[dict[str, Any]]:
+    """Apply optional train/held-out style split filters to the case list."""
     if split:
         cases = [case for case in cases if case.get("split") == split]
     if exclude_split:
@@ -596,6 +626,7 @@ def build_repeated_result(
     case: dict[str, Any],
     attempts: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    """Merge repeated attempts into one case result and mark flaky outcomes."""
     pass_count = sum(1 for attempt in attempts if attempt["passed"])
     pass_rate = pass_count / len(attempts)
     final_attempt = attempts[-1]
@@ -644,6 +675,11 @@ def run_case(
     trace_path: Path,
     enable_calculate: bool,
 ) -> tuple[str, list[dict[str, Any]]]:
+    """Execute all turns for a case and return the final reply plus its trace.
+
+    Only multi-turn cases share a history list.  Each turn is still run through
+    the full agent loop, just like a CLI follow-up conversation.
+    """
     turns = case["input"] if isinstance(case["input"], list) else [case["input"]]
     history: list[dict[str, str]] = []
     raw_reply = ""
@@ -660,6 +696,7 @@ def run_case(
 
 
 def main() -> None:
+    """Parse CLI arguments, run cases, prevent result overwrites, and save reports."""
     parser = argparse.ArgumentParser(description="Run the SQL Analyst evaluation cases.")
     parser.add_argument("run_name", help="Name used for the results JSON and trace directory.")
     parser.add_argument(

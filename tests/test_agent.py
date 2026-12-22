@@ -1,3 +1,10 @@
+"""Unit tests for the agent loop using fake OpenAI responses.
+
+SimpleNamespace objects stand in for SDK response classes.  FakeCompletions
+returns a predetermined response for each call, allowing retry, tool, trace,
+history, and step-limit behavior to be tested without a real provider.
+"""
+
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,6 +13,10 @@ from analyst.agent import parse_final_answer, run_agent
 
 
 class FakeCompletions:
+    """Minimal fake for the provider's ``chat.completions.create`` API.
+
+    It records every conversation sent to it and consumes one response in order.
+    """
     def __init__(self, responses: list[SimpleNamespace]) -> None:
         self.responses = responses
         self.calls = 0
@@ -26,6 +37,7 @@ class FakeCompletions:
 
 
 class FakeClient:
+    """Small OpenAI-client substitute with a nested ``chat.completions`` object."""
     def __init__(self, responses: list[SimpleNamespace]) -> None:
         self.chat = SimpleNamespace(
             completions=FakeCompletions(responses)
@@ -37,6 +49,7 @@ def tool_response(
     arguments: str,
     call_id: str = "call-1",
 ) -> SimpleNamespace:
+    """Build a fake model response that requests one tool call."""
     tool_call = SimpleNamespace(
         id=call_id,
         function=SimpleNamespace(name=name, arguments=arguments),
@@ -53,6 +66,7 @@ def tool_response(
 
 
 def final_response(content: str) -> SimpleNamespace:
+    """Build a fake model response with no tool calls."""
     message = SimpleNamespace(content=content, tool_calls=None)
     return SimpleNamespace(
         choices=[SimpleNamespace(message=message)],

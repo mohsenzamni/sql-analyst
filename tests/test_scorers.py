@@ -1,3 +1,9 @@
+"""Unit tests for low-level SQL and tool-selection comparison helpers.
+
+These tests cover aliases, result ordering, extra columns, float rounding,
+read-only SQL execution, and matching required/forbidden tool calls.
+"""
+
 import json
 from pathlib import Path
 

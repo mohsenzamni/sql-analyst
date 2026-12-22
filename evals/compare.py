@@ -1,3 +1,10 @@
+"""Compare strict and repeated-attempt outcomes from two saved evaluation runs.
+
+This is a reporting tool, not an agent runner.  It reads the JSON files created
+by ``run_evals.py`` and classifies shared cases as fixed, broken, still passing,
+or still failing.
+"""
+
 import argparse
 import json
 import re
@@ -10,6 +17,7 @@ RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
 
 def load_run(run_name: str) -> dict[str, Any]:
+    """Load a named report while validating its name and ignoring path traversal."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", run_name):
         raise ValueError(f"Invalid run name: {run_name!r}")
     path = RESULTS_DIR / f"{run_name}.json"
@@ -19,6 +27,7 @@ def load_run(run_name: str) -> dict[str, Any]:
 
 
 def case_attempts(case: dict[str, Any]) -> tuple[int, int]:
+    """Return passed attempts and total attempts for a repeated or single run."""
     attempts = case.get("attempts")
     if isinstance(attempts, list) and attempts:
         passed = sum(1 for attempt in attempts if attempt.get("passed", False))
@@ -27,10 +36,12 @@ def case_attempts(case: dict[str, Any]) -> tuple[int, int]:
 
 
 def report_cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index report entries by case ID for set and membership operations."""
     return {case["id"]: case for case in report["cases"]}
 
 
 def print_metrics(label: str, cases: list[dict[str, Any]]) -> None:
+    """Print strict case pass rates and all-attempt pass rates."""
     strict_passed = 0
     attempt_passed = 0
     attempt_total = 0

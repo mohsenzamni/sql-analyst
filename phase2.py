@@ -1,3 +1,10 @@
+"""Phase 2 demo: one round of OpenAI-compatible tool calling.
+
+This script performs one model call, executes at most one tool requested by the
+model, sends that result back once, and prints the final text.  It is not the
+full agent loop: repeated tool calls and step limits are added in ``agent.py``.
+"""
+
 import json
 import os
 import sys
@@ -10,6 +17,7 @@ from analyst.tools import TOOL_DEFINITIONS, TOOLS
 
 
 def main() -> None:
+    """Load configuration, make one tool round, and print the model's final reply."""
     load_dotenv()
 
     api_key = os.getenv("LLM_API_KEY")

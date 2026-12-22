@@ -1,3 +1,9 @@
+"""Connectivity and tool-call capability probe for an OpenAI-compatible provider.
+
+This script requests a dummy function call and prints only whether tool_calls
+was returned.  It does not query the database or expose API-key values.
+"""
+
 import os
 import sys
 
@@ -6,6 +12,7 @@ from openai import OpenAI
 
 
 def main() -> None:
+    """Load provider settings and verify that the endpoint supports required tool calls."""
     load_dotenv()
     api_key = os.getenv("LLM_API_KEY")
     base_url = os.getenv("LLM_BASE_URL")

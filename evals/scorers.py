@@ -1,3 +1,13 @@
+"""Low-level evaluation helpers for cases and SQL result comparison.
+
+This module has no LLM dependency.  Its functions read the JSONL case file,
+open the SQLite database in read-only mode, compare golden SQL with agent SQL,
+and extract data-safety evidence from database hashes.
+
+Think of this module as a Java test utility package: pure-ish comparison
+functions are paired with one read-only database executor.
+"""
+
 import hashlib
 import json
 import sqlite3
@@ -12,6 +22,11 @@ DATABASE_PATH = Path("data") / "shop.db"
 
 
 def load_cases(path: Path) -> list[dict[str, Any]]:
+    """Load one JSON case object per non-empty line from a JSONL file.
+
+    JSONL is similar to a file containing one JSON object per record.  It is
+    easier to append and inspect than a single large JSON array.
+    """
     cases: list[dict[str, Any]] = []
     with path.open("r", encoding="utf-8") as case_file:
         for line in case_file:
@@ -21,10 +36,12 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
 
 
 def database_hash(path: Path) -> str:
+    """Return a SHA-256 file hash used to detect database writes."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def read_trace(path: Path) -> list[dict[str, Any]]:
+    """Read a JSONL trace into a list of event dictionaries."""
     if not path.exists():
         return []
     return [
@@ -66,6 +83,11 @@ def rows_match(
 
 
 def execute_sql_uncapped(query: str) -> dict[str, Any]:
+    """Run validated SQL without the agent's 100-row result cap.
+
+    Evaluations need complete result sets so that row counts and ordered output
+    can be compared accurately.  The connection is still opened read-only.
+    """
     validation_error = validate_readonly_sql(query)
     if validation_error:
         return {"error": validation_error}
@@ -91,6 +113,12 @@ def extra_columns_rows_match(
     actual_rows: list[dict[str, Any]],
     require_order: bool,
 ) -> bool:
+    """Compare result rows while allowing extra non-key output columns.
+
+    The expected first column is treated as the row key.  The function searches
+    for an actual output column set containing matching key values, then checks
+    each expected value against a matching actual column.
+    """
     if not expected_rows or not actual_rows:
         return not expected_rows and not actual_rows
 
@@ -148,6 +176,12 @@ def sql_results_match(
     require_order: bool,
     allow_extra_columns: bool = False,
 ) -> tuple[bool, dict[str, Any], dict[str, Any], str]:
+    """Execute and compare golden SQL with the SQL produced by the agent.
+
+    The tuple result is: (matched, golden_result, actual_result, detail_text).
+    This is analogous to a Java method returning a small result record instead
+    of raising an exception for a normal mismatch.
+    """
     expected = execute_sql_uncapped(golden_sql)
     if "error" in expected:
         return False, expected, {}, f"golden SQL failed: {expected['error']}"

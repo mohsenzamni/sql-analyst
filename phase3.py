@@ -1,3 +1,9 @@
+"""Phase 3 demo entry point for the bounded, hand-written agent loop.
+
+This thin executable loads environment configuration and delegates the question
+to ``run_agent``.  The loop, tools, memory, and tracing live in ``analyst``.
+"""
+
 import os
 import sys
 
@@ -8,6 +14,7 @@ from analyst.agent import run_agent
 
 
 def main() -> None:
+    """Load configuration and print one complete run from the agent loop."""
     load_dotenv()
 
     api_key = os.getenv("LLM_API_KEY")

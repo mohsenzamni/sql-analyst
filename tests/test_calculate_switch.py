@@ -1,3 +1,9 @@
+"""Tests for the ENABLE_CALCULATE feature switch and evaluation integration.
+
+The parameterized tests run the same behavior for enabled and disabled values.
+This is a Python equivalent of running a JUnit test twice with separate inputs.
+"""
+
 import json
 import sys
 from pathlib import Path

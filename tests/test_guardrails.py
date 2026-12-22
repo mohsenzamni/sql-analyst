@@ -1,3 +1,9 @@
+"""Unit tests for the two inexpensive guardrail functions.
+
+These tests use no LLM or network.  They verify that natural-language writes
+are refused and that SQL contains only one read-only SELECT/ WITH statement.
+"""
+
 from analyst.guardrails import check_user_input, validate_readonly_sql
 
 

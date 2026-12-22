@@ -1,3 +1,9 @@
+"""Tests for evaluation case structure and the report/decision-log behavior.
+
+These are deterministic specifications for the scoring pipeline.  They avoid
+provider calls and verify the JSONL contract, reply checks, and trace replay.
+"""
+
 import json
 from pathlib import Path
 

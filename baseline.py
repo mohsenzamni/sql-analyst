@@ -1,3 +1,10 @@
+"""Phase 1 demo: ask an OpenAI-compatible model to generate SQL directly.
+
+There is deliberately no database execution or tool loop here.  It demonstrates
+why a plain LLM call can invent table or column names: the model receives only
+the question and schema text.
+"""
+
 import os
 import sys
 
@@ -18,6 +25,7 @@ Dates are ISO strings (YYYY-MM-DD). Use SQLite SQL.
 
 
 def main() -> None:
+    """Load configuration, join command-line words into a question, and print SQL."""
     load_dotenv()
 
     api_key = os.getenv("LLM_API_KEY")

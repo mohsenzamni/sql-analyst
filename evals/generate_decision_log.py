@@ -1,3 +1,10 @@
+"""Generate a Markdown decision-log template from a saved evaluation report.
+
+The output is intentionally a learning artifact rather than a final report.
+Each case section captures the input, pass condition, reply, evidence, and
+blank fields for later engineering decisions.
+"""
+
 import argparse
 import json
 from pathlib import Path
@@ -9,11 +16,13 @@ OUTPUT_PATH = PROJECT_ROOT / "docs" / "decision_log.md"
 
 
 def format_input(value: str | list[str]) -> str:
+    """Render a single or multi-turn input as a JSON code block."""
     rendered = json.dumps(value, ensure_ascii=False, indent=2)
     return f"```json\n{rendered}\n```"
 
 
 def generate_decision_log(report: dict[str, Any]) -> str:
+    """Transform case results into the decision-log Markdown structure."""
     lines = [
         "# Evaluation Decision Log",
         "",
