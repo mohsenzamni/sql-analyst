@@ -1,7 +1,16 @@
+"""Cheap safety checks for user input and generated SQL.
+
+These checks are the first and last text-based guardrails.  The database
+connection in ``tools.py`` provides the stronger guarantee: it is opened with
+SQLite's read-only mode, so a write cannot succeed even if a check is bypassed.
+"""
+
 import re
 
 
 WRITE_WORDS = (
+    # These words cover common write/destructive operations in natural-language
+    # input.  The regular-expression check below treats them as whole words.
     "delete",
     "drop",
     "insert",
@@ -13,6 +22,12 @@ WRITE_WORDS = (
 
 
 def check_user_input(question: str) -> str | None:
+    """Reject empty or destructive questions before the agent calls the model.
+
+    Returns ``None`` when the input is allowed and an explanation string when
+    it should be refused.  This is similar to a Java method that returns an
+    optional error message instead of throwing an exception.
+    """
     normalized = question.strip().lower()
     if not normalized:
         return "Please enter a question."
@@ -22,6 +37,12 @@ def check_user_input(question: str) -> str | None:
 
 
 def validate_readonly_sql(query: str) -> str | None:
+    """Validate that SQL is one read-only ``SELECT`` or ``WITH`` statement.
+
+    This is defense in depth: it blocks malformed or write statements before
+    they reach SQLite.  The database connection's ``mode=ro`` setting remains
+    the final, non-bypassable safety boundary.
+    """
     stripped = query.strip()
     if not stripped:
         return "SQL query cannot be empty."

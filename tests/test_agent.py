@@ -35,9 +35,10 @@ class FakeClient:
 def tool_response(
     name: str,
     arguments: str,
+    call_id: str = "call-1",
 ) -> SimpleNamespace:
     tool_call = SimpleNamespace(
-        id="call-1",
+        id=call_id,
         function=SimpleNamespace(name=name, arguments=arguments),
     )
     message = SimpleNamespace(content=None, tool_calls=[tool_call])
@@ -90,7 +91,9 @@ def test_agent_recovers_from_tool_error(
                 "run_readonly_sql",
                 '{"query":"SELECT COUNT(*) AS customer_count FROM customers"}',
             ),
-            final_response('{"answer":"There are 500 customers.","sql_used":"","assumptions":[]}'),
+            final_response(
+                '{"answer":"There are 500 customers.","sql_used":"","assumptions":[]}'
+            ),
         ]
     )
 
@@ -124,25 +127,25 @@ def test_agent_stops_at_step_limit(tmp_path: Path) -> None:
         json.loads(line)
         for line in (tmp_path / "agent.jsonl").read_text().splitlines()
     ]
-    assert trace_events[-1]["event"] == "step_limit_reached"
+    assert any(event["event"] == "step_limit_reached" for event in trace_events)
 
 
-def test_agent_executes_only_one_sql_call_per_response(
+def test_agent_executes_and_traces_all_sql_calls_in_response(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    combined_call = SimpleNamespace(
-        id="call-combined",
+    first_call = SimpleNamespace(
+        id="call-orders",
         function=SimpleNamespace(
             name="run_readonly_sql",
-            arguments='{"query":"SELECT COUNT(DISTINCT customer_id) AS total_customers FROM orders"}',
+            arguments='{"query":"SELECT COUNT(*) AS order_count FROM orders"}',
         ),
     )
-    duplicate_call = SimpleNamespace(
-        id="call-duplicate",
+    second_call = SimpleNamespace(
+        id="call-customers",
         function=SimpleNamespace(
             name="run_readonly_sql",
-            arguments='{"query":"SELECT COUNT(DISTINCT customer_id) AS total_customers FROM orders WHERE status != 2"}',
+            arguments='{"query":"SELECT COUNT(*) AS customer_count FROM customers"}',
         ),
     )
     multi_sql_response = SimpleNamespace(
@@ -150,7 +153,7 @@ def test_agent_executes_only_one_sql_call_per_response(
             SimpleNamespace(
                 message=SimpleNamespace(
                     content=None,
-                    tool_calls=[combined_call, duplicate_call],
+                    tool_calls=[first_call, second_call],
                 )
             )
         ],
@@ -164,7 +167,7 @@ def test_agent_executes_only_one_sql_call_per_response(
         [
             multi_sql_response,
             final_response(
-                '{"answer":"336 customers, 52 from Germany.","sql_used":"","assumptions":[]}'
+                '{"answer":"1000 orders and 500 customers.","sql_used":"","assumptions":[]}'
             ),
         ]
     )
@@ -173,8 +176,8 @@ def test_agent_executes_only_one_sql_call_per_response(
     def fake_sql(arguments: dict[str, object]) -> dict[str, object]:
         calls.append(str(arguments["query"]))
         return {
-            "columns": ["total_customers"],
-            "rows": [{"total_customers": 336}],
+            "columns": ["count"],
+            "rows": [{"count": 1000 if "orders" in calls[-1] else 500}],
             "row_count": 1,
             "truncated": False,
         }
@@ -187,12 +190,14 @@ def test_agent_executes_only_one_sql_call_per_response(
     answer = run_agent(
         client,
         "test-model",
-        "How many distinct customers ordered and how many were German?",
+        "How many orders and how many customers are there?",
         trace_path=tmp_path / "agent.jsonl",
     )
 
-    assert len(calls) == 1
-    assert "status" not in calls[0]
+    assert calls == [
+        "SELECT COUNT(*) AS order_count FROM orders",
+        "SELECT COUNT(*) AS customer_count FROM customers",
+    ]
     trace_events = [
         json.loads(line)
         for line in (tmp_path / "agent.jsonl").read_text().splitlines()
@@ -201,8 +206,89 @@ def test_agent_executes_only_one_sql_call_per_response(
         event for event in trace_events
         if event["event"] == "llm_response"
     )
-    assert len(llm_event["tool_calls"]) == 1
-    assert answer == "336 customers, 52 from Germany."
+    assert [call["id"] for call in llm_event["tool_calls"]] == [
+        "call-orders", "call-customers"
+    ]
+    results = [event for event in trace_events if event["event"] == "tool_result"]
+    assert [event["tool_call_id"] for event in results] == [
+        "call-orders", "call-customers"
+    ]
+    assert [event["result"]["rows"] for event in results] == [
+        [{"count": 1000}], [{"count": 500}]
+    ]
+    messages = client.chat.completions.messages[-1]
+    assistant_call = next(message for message in messages if message.get("tool_calls"))
+    assert [call["id"] for call in assistant_call["tool_calls"]] == [
+        "call-orders", "call-customers"
+    ]
+    assert [
+        message["tool_call_id"] for message in messages if message["role"] == "tool"
+    ] == ["call-orders", "call-customers"]
+    assert answer == "1000 orders and 500 customers."
+
+
+def test_agent_executes_later_sql_call_after_successful_query(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    first_sql = tool_response(
+        "run_readonly_sql",
+        '{"query":"SELECT COUNT(*) AS customer_count FROM customers"}',
+    )
+    client = FakeClient(
+        [
+            first_sql,
+            tool_response(
+                "run_readonly_sql",
+                '{"query":"SELECT COUNT(*) AS order_count FROM orders"}',
+                "call-2",
+            ),
+            final_response(
+                '{"answer":"500 customers and 1000 orders.","sql_used":"","assumptions":[]}'
+            ),
+        ]
+    )
+    calls: list[str] = []
+
+    def fake_sql(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(str(arguments["query"]))
+        column = "order_count" if "orders" in calls[-1] else "customer_count"
+        return {
+            "columns": [column],
+            "rows": [{column: 1000 if column == "order_count" else 500}],
+            "row_count": 1,
+            "truncated": False,
+        }
+
+    monkeypatch.setitem(
+        __import__("analyst.tools", fromlist=["TOOLS"]).TOOLS,
+        "run_readonly_sql",
+        fake_sql,
+    )
+
+    answer = run_agent(
+        client,
+        "test-model",
+        "How many customers?",
+        trace_path=tmp_path / "agent.jsonl",
+    )
+
+    assert calls == [
+        "SELECT COUNT(*) AS customer_count FROM customers",
+        "SELECT COUNT(*) AS order_count FROM orders",
+    ]
+    trace_events = [
+        json.loads(line)
+        for line in (tmp_path / "agent.jsonl").read_text().splitlines()
+    ]
+    assert [
+        event["arguments"] for event in trace_events if event["event"] == "tool_result"
+    ] == [
+        '{"query":"SELECT COUNT(*) AS customer_count FROM customers"}',
+        '{"query":"SELECT COUNT(*) AS order_count FROM orders"}',
+    ]
+    assert client.chat.completions.calls == 3
+    assert answer == "500 customers and 1000 orders."
 
 
 def test_parse_final_answer_accepts_valid_json_and_markdown() -> None:

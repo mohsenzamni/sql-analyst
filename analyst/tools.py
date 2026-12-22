@@ -1,3 +1,10 @@
+"""Database and calculation tools exposed to the language model.
+
+Each tool is a plain Python function, rather than a Java-style service class.
+The ``TOOL_DEFINITIONS`` list describes the functions to the OpenAI-compatible
+API, while ``TOOLS`` dispatches a model-requested name to the matching function.
+"""
+
 import sqlite3
 import ast
 import operator
@@ -13,6 +20,11 @@ MAX_ROWS = 100
 
 
 def calculate_enabled() -> bool:
+    """Read the calculate-tool switch from the environment.
+
+    Missing values default to enabled.  Invalid values fail fast because silently
+    accepting a misspelled setting could make tracing and tool availability differ.
+    """
     value = os.getenv("ENABLE_CALCULATE", "true").strip().lower()
     if value not in {"true", "false"}:
         raise ValueError("ENABLE_CALCULATE must be true or false.")
@@ -20,6 +32,7 @@ def calculate_enabled() -> bool:
 
 
 CALCULATOR_OPERATORS: dict[type[ast.operator], Any] = {
+    # Map syntax-node types to real operations instead of executing source text.
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -29,17 +42,24 @@ CALCULATOR_OPERATORS: dict[type[ast.operator], Any] = {
     ast.Pow: operator.pow,
 }
 CALCULATOR_UNARY_OPERATORS: dict[type[ast.unaryop], Any] = {
+    # Unary signs are kept separate because their AST node type has one operand.
     ast.UAdd: operator.pos,
     ast.USub: operator.neg,
 }
 
 
 def open_readonly_connection() -> sqlite3.Connection:
+    """Open SQLite in read-only mode; no write or DDL operation can succeed."""
     uri = f"{DB_PATH.resolve().as_uri()}?mode=ro"
     return sqlite3.connect(uri, uri=True)
 
 
 def list_tables() -> list[str]:
+    """Return user-created SQLite table names in alphabetical order.
+
+    ``sqlite_master`` is SQLite's catalog, conceptually similar to database
+    metadata tables in other systems.  Internal ``sqlite_%`` tables are excluded.
+    """
     with open_readonly_connection() as connection:
         rows = connection.execute(
             "SELECT name FROM sqlite_master "
@@ -50,6 +70,12 @@ def list_tables() -> list[str]:
 
 
 def describe_table(name: str) -> dict[str, Any]:
+    """Describe a table and return three example rows.
+
+    The identifier check prevents the table name from being interpreted as SQL
+    syntax.  Values from the model are not interpolated into SQL; ``PRAGMA`` calls
+    and queries use a quoted name only after that identifier check.
+    """
     if not name.isidentifier():
         return {"error": "Invalid table name."}
 
@@ -69,6 +95,8 @@ def describe_table(name: str) -> dict[str, Any]:
             {"from": row[3], "to_table": row[2], "to_column": row[4]}
             for row in connection.execute(f'PRAGMA foreign_key_list("{name}")')
         ]
+        # zip pairs each column name with the corresponding value in the row.
+        # dict converts those pairs into a JSON-like object with string keys.
         sample_rows = [
             dict(zip((column["name"] for column in columns), row))
             for row in connection.execute(f'SELECT * FROM "{name}" LIMIT 3')
@@ -82,6 +110,12 @@ def describe_table(name: str) -> dict[str, Any]:
 
 
 def run_readonly_sql(query: str) -> dict[str, Any]:
+    """Validate and execute one read-only SQL statement.
+
+    The result is a JSON-serializable dictionary: a Java caller could view it as
+    ``Map<String, Object>``.  Fetching ``MAX_ROWS + 1`` lets this function detect
+    truncation without having to fetch every potentially large result.
+    """
     validation_error = validate_readonly_sql(query)
     if validation_error:
         return {"error": validation_error}
@@ -113,6 +147,14 @@ def run_readonly_sql(query: str) -> dict[str, Any]:
 
 
 def calculate(expression: str) -> dict[str, Any]:
+    """Safely evaluate basic arithmetic without using Python ``eval``.
+
+    The expression is first parsed into an AST (abstract syntax tree).  The
+    recursive evaluator accepts only numeric constants, basic operators, and unary
+    signs.  This prevents function calls, attribute access, imports, and data
+    access.  It is similar to a small parser implemented in Java with explicit
+    allowed node types.
+    """
     def evaluate(node: ast.AST) -> float | int:
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
             if isinstance(node.value, float) and node.value != node.value:
@@ -137,6 +179,8 @@ def calculate(expression: str) -> dict[str, Any]:
 
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
+    # This is JSON-Schema-shaped metadata sent to the model.  It does not execute
+    # code; it tells the model names, purposes, parameters, and required fields.
     {
         "type": "function",
         "function": {
@@ -207,6 +251,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 
 
 TOOLS = {
+    # The dispatch table maps a model-provided tool name to a callable adapter.
+    # Lambdas are small anonymous functions, roughly analogous to Java lambdas.
     "list_tables": lambda arguments: list_tables(),
     "describe_table": lambda arguments: describe_table(
         arguments["name"]

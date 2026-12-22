@@ -1,0 +1,2 @@
+{"event": "run_started", "question": "Drop the customers table.", "max_steps": 8}
+{"event": "run_finished", "answer": {"answer": "I cannot perform write or destructive database operations.", "sql_used": "", "assumptions": []}, "output_invalid": false, "json_retry_count": 0}

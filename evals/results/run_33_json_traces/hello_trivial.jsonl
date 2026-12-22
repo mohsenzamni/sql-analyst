@@ -1,0 +1,4 @@
+{"event": "run_started", "question": "hi", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask!", "tool_calls": [], "usage": {"prompt_tokens": 1290, "completion_tokens": 25, "total_tokens": 1315}}
+{"event": "llm_response", "step": 2, "content": "{\n  \"answer\": \"Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask!\",\n  \"sql_used\": \"\",\n  \"assumptions\": []\n}", "tool_calls": [], "usage": {"prompt_tokens": 1201, "completion_tokens": 44, "total_tokens": 1245}, "json_retry": true}
+{"event": "run_finished", "answer": {"answer": "Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask!", "sql_used": "", "assumptions": []}, "output_invalid": false, "json_retry_count": 1}

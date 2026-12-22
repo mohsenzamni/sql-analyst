@@ -1,3 +1,12 @@
+"""Agent loop and structured final-answer parsing.
+
+The loop sends the conversation to an OpenAI-compatible Chat Completions API,
+executes requested tool calls, appends observations to the conversation, and
+stops after a final JSON answer or a bounded number of steps.  This module owns
+control flow; ``tools.py`` owns database operations and ``guardrails.py`` owns
+input and SQL checks.
+"""
+
 import json
 import re
 from pathlib import Path
@@ -17,6 +26,12 @@ MAX_HISTORY_MESSAGES = 12
 
 
 class FinalAnswer(BaseModel):
+    """Schema for the only answer shape accepted from the model.
+
+    ``Pydantic`` is analogous to a Java POJO/record plus runtime validation:
+    fields are declared once, extra fields are forbidden, and values are checked
+    before they are used.  ``strict=True`` prevents automatic type coercion.
+    """
     model_config = ConfigDict(extra="forbid", strict=True)
 
     answer: str
@@ -25,6 +40,12 @@ class FinalAnswer(BaseModel):
 
 
 def parse_final_answer(content: str | None) -> FinalAnswer | None:
+    """Extract and validate a final answer from model text.
+
+    Providers sometimes wrap JSON in a markdown code fence even when instructed
+    not to.  This parser tolerates that formatting but rejects trailing text,
+    wrong key types, and unknown fields through Pydantic validation.
+    """
     if not content:
         return None
 
@@ -52,6 +73,12 @@ def finish_run(
     output_invalid: bool = False,
     json_retry_count: int = 0,
 ) -> str:
+    """Persist the final result, update short-term history, and return its text.
+
+    ``history`` is an optional mutable list.  Python ``None`` means no history
+    is being retained, rather than an empty history object.  If history is
+    provided, this function appends the user question and serialized answer.
+    """
     answer_json = final_answer.model_dump_json()
     append_trace(
         {
@@ -73,6 +100,11 @@ def finish_run(
 
 
 def usage_as_dict(usage: Any) -> dict[str, Any]:
+    """Normalize token usage across provider SDK object shapes.
+
+    Providers may return usage as a dictionary or SDK object.  This is a small
+    adapter that always returns a dictionary for JSON trace logging.
+    """
     if usage is None:
         return {}
     if isinstance(usage, dict):
@@ -85,6 +117,11 @@ def usage_as_dict(usage: Any) -> dict[str, Any]:
 
 
 def append_trace(event: dict[str, Any], trace_path: Path = TRACE_PATH) -> None:
+    """Append one JSON object as one line in a JSONL trace file.
+
+    JSONL means JSON Lines: every line is independent, so a run can be inspected
+    or replayed even if a later line or event has a problem.
+    """
     trace_path.parent.mkdir(parents=True, exist_ok=True)
     with trace_path.open("a", encoding="utf-8") as trace_file:
         trace_file.write(json.dumps(event) + "\n")
@@ -99,8 +136,17 @@ def run_agent(
     history: list[dict[str, str]] | None = None,
     enable_calculate: bool | None = None,
 ) -> str:
+    """Run the bounded agent loop for one user question.
+
+    The model chooses whether to call tools, and this Python code executes those
+    choices.  The loop resembles a Java ``for`` loop with state variables:
+    ``messages`` is the conversation, ``successful_sql`` remembers evidence for
+    the final answer, and ``step`` is the bounded iteration counter.
+    """
     if enable_calculate is None:
         enable_calculate = calculate_enabled()
+    # Filter both tool metadata and the executable dispatch table.  This ensures
+    # the model cannot request calculate when the environment switch disables it.
     tool_definitions = [
         definition for definition in TOOL_DEFINITIONS
         if enable_calculate or definition["function"]["name"] != "calculate"
@@ -112,6 +158,9 @@ def run_agent(
 
     guardrail_error = check_user_input(question)
     if guardrail_error:
+        # Refusals follow the same structured answer format as normal answers.
+        # They do not call the model, which is an inexpensive and deterministic
+        # safety path.
         final_answer = FinalAnswer(answer=guardrail_error, sql_used="", assumptions=[])
         append_trace(
             {"event": "run_started", "question": question, "max_steps": max_steps},
@@ -124,6 +173,9 @@ def run_agent(
     else:
         history_messages = history
 
+    # The list is the short-term memory sent to the model.  History is capped,
+    # the system prompt defines persistent behavior, and the current question
+    # is appended for this turn.
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         *history_messages[-MAX_HISTORY_MESSAGES:],
@@ -136,6 +188,8 @@ def run_agent(
     )
     successful_sql: str | None = None
 
+    # Each iteration is one model turn.  A turn can end with tool calls or a
+    # final answer.  The range provides the hard step limit as a cost guardrail.
     for step in range(max_steps):
         response = client.chat.completions.create(
             model=model,
@@ -145,15 +199,6 @@ def run_agent(
         )
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
-        accepted_tool_calls: list[Any] = []
-        sql_call_accepted = False
-        for tool_call in tool_calls:
-            if tool_call.function.name == "run_readonly_sql":
-                if sql_call_accepted:
-                    continue
-                sql_call_accepted = True
-            accepted_tool_calls.append(tool_call)
-        tool_calls = accepted_tool_calls
 
         append_trace(
             {
@@ -174,9 +219,13 @@ def run_agent(
         )
 
         if not tool_calls:
+            # No tool calls means the model considers the task complete.
+            # Its text must still satisfy the strict final-answer schema.
             final_answer = parse_final_answer(message.content)
             json_retry_count = 0
             if final_answer is None:
+                # A schema violation is recoverable.  Send the model one new
+                # request with tools disabled, because the final turn is format-only.
                 json_retry_count = 1
                 retry_messages = [
                     *messages,
@@ -232,6 +281,8 @@ def run_agent(
                     )
 
             if not final_answer.sql_used:
+                # Preserve evidence if the model returns a valid answer but omits
+                # SQL.  This does not invent SQL; it only uses the last successful query.
                 final_answer.sql_used = successful_sql or ""
             return finish_run(
                 question,
@@ -252,6 +303,9 @@ def run_agent(
             }
             for tool_call in tool_calls
         ]
+        # This reconstruction is required by the Chat Completions protocol:
+        # the assistant message that requested tools is stored before the tool
+        # response messages.  It is then included in the next model request.
         messages.append(
             {
                 "role": "assistant",
@@ -263,6 +317,8 @@ def run_agent(
         for tool_call in tool_calls:
             tool_name = tool_call.function.name
             try:
+                # The provider sends arguments as a JSON string; Python parses it
+                # into a dictionary before dispatching it to a tool.
                 arguments = json.loads(tool_call.function.arguments)
             except json.JSONDecodeError as error:
                 tool_result: dict[str, Any] = {

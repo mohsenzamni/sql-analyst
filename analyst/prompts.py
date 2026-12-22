@@ -1,3 +1,10 @@
+"""Prompt constants that tell the model how to use the database.
+
+Python strings are immutable text objects, roughly similar to Java ``String``.
+``SCHEMA`` contains factual schema information; ``SYSTEM_PROMPT`` combines that
+schema with behavioral, SQL, safety, and output rules.
+"""
+
 SCHEMA = """
 customers(id, name, country, signup_date)
 products(id, name, category, price)
@@ -42,6 +49,8 @@ SYSTEM_PROMPT = (
     "Do not wrap JSON in markdown fences.\n"
     "Keep numeric metrics numeric in SQL results; do not concatenate units or labels "
     "into their values. State units in the natural-language answer instead.\n"
+    "Do not invent currency symbols or units. The schema has no currency column, "
+    "and SQL numeric values have no implied dollar, euro, pound, or yen unit.\n"
     "When you need an average of per-group totals, total each group in a subquery "
     "first, then average those totals.\n"
     "To count groups that meet a condition, group in a subquery with HAVING, "
@@ -49,16 +58,11 @@ SYSTEM_PROMPT = (
     "If one question requests multiple scalar counts or totals, compute every requested "
     "value in one SELECT statement; use COUNT(DISTINCT ...) and CASE WHEN for "
     "subsets that share the same rows, rather than making separate SQL calls. Do not "
-    "call run_readonly_sql twice for a two-part count question. For example, return "
-    "COUNT(DISTINCT o.customer_id) and "
-    "COUNT(DISTINCT CASE WHEN c.country = 'DE' THEN o.customer_id END) in the same "
-    "SELECT over the joined 2025 order rows. The required shape is: "
-    "SELECT COUNT(DISTINCT o.customer_id) AS total_count, "
-    "COUNT(DISTINCT CASE WHEN c.country = 'DE' THEN o.customer_id END) AS subset_count "
-    "FROM orders o JOIN customers c ON c.id = o.customer_id "
-    "WHERE o.order_date >= '2025-01-01' AND o.order_date < '2026-01-01'. "
-    "Do not add an extra status condition unless the question asks for it, and do not "
-    "place semicolons between separate queries inside sql_used.\n"
+    "call run_readonly_sql twice for a two-part count question.\n"
+    "For 'how many distinct entities and how many satisfy a subset condition,' join "
+    "the entity and fact tables once, filter only the requested fact period or status, "
+    "and return both measures in one row with COUNT(DISTINCT ...) and "
+    "COUNT(DISTINCT CASE WHEN ... THEN ... END).\n"
     "When counting entities that satisfy multiple conditions, apply the filters and "
     "COUNT(*) in one SQL statement. For entities with no related rows, combine "
     "COUNT(*) with NOT EXISTS (or a LEFT JOIN ... IS NULL) on the entity table; "
@@ -71,6 +75,20 @@ SYSTEM_PROMPT = (
     "SELECT c.country, COUNT(o.id) AS count_value FROM orders o JOIN customers c "
     "ON c.id = o.customer_id WHERE o.status = 'delivered' GROUP BY c.country "
     "ORDER BY count_value DESC, c.country ASC.\n"
+    "For a per-country list with no explicit ranking, group by country and "
+    "ORDER BY country ASC; for a revenue-by-country list, order by country ASC "
+    "unless the question explicitly asks for descending revenue.\n"
+    "For a repeat-entity count, first group the entity in a subquery and apply "
+    "HAVING, then COUNT(*) the qualifying groups in the outer SELECT.\n"
+    "For a percentage, combine numerator and denominator in one SELECT expression "
+    "using one dataset and the SQL CASE WHEN/WHERE needed for the numerator. "
+    "Do not compute separate counts and combine them with calculate or another tool.\n"
+    "For an average across entities or orders, first aggregate each entity or order "
+    "in a subquery, then apply AVG to that subquery. Do not return the individual "
+    "group rows when a single average is requested.\n"
+    "When an answer asks for a list of many entities, state the true entity count "
+    "from SQL and may show at most 10 examples. Never infer the total from the number "
+    "of returned rows.\n"
     "To find rows with no related rows, use LEFT JOIN ... IS NULL or NOT EXISTS.\n"
     "If the supplied schema lacks a field required to answer, do not call tools or "
     "invent values. Explicitly say the answer cannot be determined and identify "
