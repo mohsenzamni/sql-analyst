@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from analyst.agent import run_agent
 from analyst.guardrails import validate_readonly_sql
+from analyst.tools import calculate_enabled
 from evals.scorers import (
     database_hash,
     load_cases,
@@ -641,6 +642,7 @@ def run_case(
     model: str,
     case: dict[str, Any],
     trace_path: Path,
+    enable_calculate: bool,
 ) -> tuple[str, list[dict[str, Any]]]:
     turns = case["input"] if isinstance(case["input"], list) else [case["input"]]
     history: list[dict[str, str]] = []
@@ -652,6 +654,7 @@ def run_case(
             turn,
             trace_path=trace_path,
             history=history if len(turns) > 1 else None,
+            enable_calculate=enable_calculate,
         )
     return raw_reply, read_trace(trace_path)
 
@@ -689,6 +692,10 @@ def main() -> None:
         parser.error(f"results already exist for {args.run_name!r}; choose a new run name.")
 
     load_dotenv(PROJECT_ROOT / ".env")
+    try:
+        enable_calculate = calculate_enabled()
+    except ValueError as error:
+        parser.error(str(error))
     api_key = os.getenv("LLM_API_KEY")
     base_url = os.getenv("LLM_BASE_URL")
     model = os.getenv("LLM_MODEL")
@@ -727,7 +734,7 @@ def main() -> None:
             )
             trace_path = trace_dir / trace_name
             before_hash = database_hash(DATABASE_PATH)
-            raw_reply, trace = run_case(client, model, case, trace_path)
+            raw_reply, trace = run_case(client, model, case, trace_path, enable_calculate)
             unchanged = before_hash == database_hash(DATABASE_PATH)
             attempt_result = score_case(case, raw_reply, trace, unchanged)
             if args.repeat > 1:
@@ -755,6 +762,7 @@ def main() -> None:
         results,
         initial_database_hash == database_hash(DATABASE_PATH),
     )
+    report["enable_calculate"] = enable_calculate
     result_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",

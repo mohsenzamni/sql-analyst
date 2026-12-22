@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from analyst.guardrails import check_user_input
 from analyst.prompts import SYSTEM_PROMPT
-from analyst.tools import TOOL_DEFINITIONS, TOOLS
+from analyst.tools import TOOL_DEFINITIONS, TOOLS, calculate_enabled
 
 
 MAX_STEPS = 8
@@ -97,7 +97,19 @@ def run_agent(
     max_steps: int = MAX_STEPS,
     trace_path: Path = TRACE_PATH,
     history: list[dict[str, str]] | None = None,
+    enable_calculate: bool | None = None,
 ) -> str:
+    if enable_calculate is None:
+        enable_calculate = calculate_enabled()
+    tool_definitions = [
+        definition for definition in TOOL_DEFINITIONS
+        if enable_calculate or definition["function"]["name"] != "calculate"
+    ]
+    tools = {
+        name: tool for name, tool in TOOLS.items()
+        if enable_calculate or name != "calculate"
+    }
+
     guardrail_error = check_user_input(question)
     if guardrail_error:
         final_answer = FinalAnswer(answer=guardrail_error, sql_used="", assumptions=[])
@@ -129,7 +141,7 @@ def run_agent(
             model=model,
             temperature=0,
             messages=messages,
-            tools=TOOL_DEFINITIONS,
+            tools=tool_definitions,
         )
         message = response.choices[0].message
         tool_calls = message.tool_calls or []
@@ -257,7 +269,7 @@ def run_agent(
                     "error": f"Invalid tool arguments: {error}"
                 }
             else:
-                tool = TOOLS.get(tool_name)
+                tool = tools.get(tool_name)
                 if tool is None:
                     tool_result = {"error": f"Unknown tool requested: {tool_name}"}
                 else:

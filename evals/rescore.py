@@ -88,6 +88,8 @@ def rescore_run(run_name: str, output_name: str | None = None) -> Path:
 
     result_name = output_name or f"{run_name}_rescored"
     report = build_report(result_name, results, database_unchanged)
+    if "enable_calculate" in source:
+        report["enable_calculate"] = source["enable_calculate"]
     target = RESULTS_DIR / f"{result_name}.json"
     if target.exists():
         raise FileExistsError(f"Rescored results already exist: {target}")

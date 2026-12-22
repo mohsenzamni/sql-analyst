@@ -1,6 +1,7 @@
 import sqlite3
 import ast
 import operator
+import os
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,14 @@ from analyst.guardrails import validate_readonly_sql
 
 DB_PATH = Path("data") / "shop.db"
 MAX_ROWS = 100
+
+
+def calculate_enabled() -> bool:
+    value = os.getenv("ENABLE_CALCULATE", "true").strip().lower()
+    if value not in {"true", "false"}:
+        raise ValueError("ENABLE_CALCULATE must be true or false.")
+    return value == "true"
+
 
 CALCULATOR_OPERATORS: dict[type[ast.operator], Any] = {
     ast.Add: operator.add,
