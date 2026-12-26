@@ -29,8 +29,6 @@ def raw_final_reply(trace: list[dict[str, Any]], fallback: str) -> str:
     for event in reversed(trace):
         if event.get("event") != "run_finished":
             continue
-        if "json_retry_count" not in event:
-            break
         answer = event.get("answer")
         if isinstance(answer, dict) and isinstance(answer.get("answer"), str):
             return answer["answer"]
@@ -77,6 +75,7 @@ def rescore_run(run_name: str, output_name: str | None = None) -> Path:
                     "final_reply": attempt_result["final_reply"],
                     "tool_calls": attempt_result["tool_calls"],
                     "final_sql": attempt_result["final_sql"],
+                    "answer_sql": attempt_result["answer_sql"],
                     "sql_call_count": attempt_result["sql_call_count"],
                     "tool_call_count": attempt_result["tool_call_count"],
                     "json_retry_count": attempt_result["json_retry_count"],

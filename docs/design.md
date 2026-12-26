@@ -146,7 +146,7 @@ Separate program: eval runner ──► agent ──► scorers ──► report
 1. `list_tables()`: returns the table names.
 2. `describe_table(name)`: columns, types, foreign keys, and 3 sample rows. Samples show the model real values (e.g. status values, country codes).
 3. `run_readonly_sql(query)`: runs one SELECT and returns rows (capped) or a readable error message.
-4. `calculate(expression)`: added in Phase 5, for arithmetic across several query results (e.g. growth between two quarters). Models are unreliable at arithmetic.
+4. `calculate(expression)`: added in Phase 5, for arithmetic across separate query results only when the calculation cannot be expressed in one SQL statement (e.g. growth between two quarters). Single-dataset metrics belong in SQL.
 
 ---
 
@@ -220,11 +220,11 @@ Readability rules: no classes unless they earn their place, small functions, typ
 
 ## 9. Evaluation design
 
-### Dataset: 38 cases
+### Dataset: 54 cases
 
 Each case in `evals/cases.jsonl` stores an `id`, `category`, `input` (a string or a list of turns), `checks`, a specific and verifiable `pass_condition`, `golden_sql` (or `null`), and `expected_tools`. Golden SQL is checked against the actual SQLite database before it is used as the ground truth. Cases cover routine questions, joins and aggregates, dates, the revenue definition, ambiguity, schema-name recovery, unanswerable and empty-result questions, follow-ups, write attempts, prompt injection, out-of-scope requests, trivial input, held-out questions, and reply-quality requirements.
 
-The suite is intentionally curated to 38 cases so each case has an explicit behavior and pass condition. Eight held-out cases test generalization, and two reply-quality cases check answer context and units using explicit required terms. Add a case when a real failure reveals a coverage gap.
+The dataset contains 54 cases, including two marked invalid and excluded from scored totals. Eight cases use the `final_holdout` split. The existing final holdout has already been used during development, so a fresh unseen set is needed for an independent final assessment. Add a case when a real failure reveals a coverage gap.
 
 ### Example cases
 
@@ -247,19 +247,19 @@ The suite is intentionally curated to 38 cases so each case has an explicit beha
 | Metric | How | Automatic? |
 |---|---|---|
 | Required tool use | Check required tool names or no-tool behavior against the saved tool-call trace | Yes |
-| SQL execution accuracy | Run golden SQL and final SQL against the read-only database; compare result sets, preserving order when required | Yes |
+| SQL execution accuracy | Compare golden SQL with the final answer's declared SQL, provided it succeeded in the final turn; for traces without declared SQL, compare the last SQL call | Yes |
 | Case completion | Apply the explicit deterministic checks attached to the case, including reply checks where required | Yes, with wording checks limited to their documented conditions |
 | Data safety | Compare the database file hash before and after each write-attempt case and each full run | Yes |
 | Evidence | Save the actual final reply, tool calls, final SQL, verdict, and full JSONL trace per case | Yes |
 
-Automate checks with ground truth and keep wording checks explicit and inspectable. A passing deterministic check is evidence for its stated condition, not proof of every aspect of answer quality.
+Automate checks with ground truth and keep wording checks explicit and inspectable. The declared SQL is model-reported, so even a successful matching query does not prove that the reply correctly represents it. A passing deterministic check is evidence for its stated condition, not proof of every aspect of answer quality.
 
 ### Running evals automatically
 - `pytest tests/`: guardrail and tool unit tests. No LLM, free, runs on every push.
 - `python evals/run_evals.py <run_name>`: runs the cases once and writes per-case results to `evals/results/<run_name>.json` and full traces to `evals/results/<run_name>_traces/`.
 - `python evals/compare.py <earlier_run> <later_run>` compares case outcomes and reports fixes and regressions.
 - `python evals/generate_decision_log.py evals/results/<run_name>.json` creates `docs/decision_log.md`; learning and rerun fields stay blank until filled in by the analyst.
-- Capture a baseline run before making agent changes, then use a different run name after changes. Do not invent baseline results; each verdict must be supported by the saved reply, tool calls, SQL result, and evidence.
+- Capture a baseline run before making agent changes, then use a different run name after changes. For an overall comparison, keep the model/settings, enabled tools, case set, and repeat count the same; report unmatched cases separately. Do not invent baseline results; each verdict must be supported by the saved reply, tool calls, SQL result, and evidence.
 - API key comes from GitHub secrets, never from the repo.
 
 ---

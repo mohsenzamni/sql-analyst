@@ -1,0 +1,6 @@
+{"event": "run_started", "question": "What were sales last year?", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "Which year do you mean by \"last year\"? Please specify the calendar year you are referring to.", "tool_calls": [], "usage": {"prompt_tokens": 1311, "completion_tokens": 21, "total_tokens": 1332}}
+{"event": "llm_response", "step": 2, "content": "{\n  \"answer\": \"Which year do you mean by \\\"last year\\\"? Please specify the calendar year you are referring to.\",\n  \"sql_used\": \"\",\n  \"assumptions\": []\n}", "tool_calls": [], "usage": {"prompt_tokens": 1218, "completion_tokens": 41, "total_tokens": 1259}, "json_retry": true}
+{"event": "answer_verification_requested"}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"Which year do you mean by \\\"last year\\\"? Please specify the calendar year you are referring to.\",\"sql_used\":\"\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 1440, "completion_tokens": 33, "total_tokens": 1473}}
+{"event": "run_finished", "answer": {"answer": "Which year do you mean by \"last year\"? Please specify the calendar year you are referring to.", "sql_used": "", "assumptions": []}, "output_invalid": false, "json_retry_count": 1}

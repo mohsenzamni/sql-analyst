@@ -101,6 +101,51 @@ def extract_final_sql(tool_calls: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def extract_answer_sql(
+    trace: list[dict[str, Any]],
+    tool_calls: list[dict[str, Any]],
+) -> str | None:
+    """Find the final answer's SQL among successful calls in its own turn."""
+    final_turn = trace
+    for index in range(len(trace) - 1, -1, -1):
+        if trace[index].get("event") == "run_started":
+            final_turn = trace[index:]
+            break
+
+    finished = next(
+        (event for event in reversed(final_turn) if event.get("event") == "run_finished"),
+        None,
+    )
+    answer = finished.get("answer") if finished else None
+    claimed_sql = answer.get("sql_used") if isinstance(answer, dict) else None
+    if not isinstance(claimed_sql, str) or not claimed_sql.strip():
+        current_calls = (
+            collect_tool_calls(final_turn)
+            if any(event.get("event") == "run_started" for event in trace)
+            else tool_calls
+        )
+        return extract_final_sql(current_calls)
+
+    for event in final_turn:
+        if event.get("event") != "tool_result" or event.get("name") != "run_readonly_sql":
+            continue
+        arguments = event.get("arguments")
+        if isinstance(arguments, str):
+            arguments = parse_tool_arguments(arguments)
+        query = arguments.get("query") if isinstance(arguments, dict) else None
+        result = event.get("result")
+        if (
+            isinstance(query, str)
+            and query.strip() == claimed_sql.strip()
+            and isinstance(result, dict)
+            and "error" not in result
+            and extract_final_sql([{"name": "run_readonly_sql", "arguments": arguments}])
+            is not None
+        ):
+            return query
+    return None
+
+
 def trace_json_retry_count(trace: list[dict[str, Any]]) -> int:
     for event in reversed(trace):
         if event.get("event") == "run_finished":
@@ -214,7 +259,7 @@ def evaluate_case(
             else "final reply contains raw JSON or a stray closing brace",
         ))
 
-    final_sql = extract_final_sql(tool_calls)
+    final_sql = extract_answer_sql(trace, tool_calls)
     sql_matches = False
     sql_detail = "not checked"
     if case.get("golden_sql") is not None:
@@ -405,6 +450,8 @@ def evaluate_case(
                 "not available",
                 "does not include",
                 "doesn't include",
+                "does not provide",
+                "doesn't provide",
                 "no cost",
                 "cannot determine",
             )
@@ -530,6 +577,7 @@ def score_case(
         "sql_call_count": sql_call_count,
         "tool_call_count": len(tool_calls),
         "final_sql": extract_final_sql(tool_calls),
+        "answer_sql": extract_answer_sql(trace, tool_calls),
         "json_retry_count": trace_json_retry_count(trace),
         "passed": passed,
         "status": "PASS" if passed else "FAIL",
@@ -638,6 +686,7 @@ def build_repeated_result(
         "final_reply": final_attempt["final_reply"],
         "tool_calls": final_attempt["tool_calls"],
         "final_sql": final_attempt["final_sql"],
+        "answer_sql": final_attempt.get("answer_sql"),
         "sql_call_count": final_attempt["sql_call_count"],
         "tool_call_count": final_attempt["tool_call_count"],
         "json_retry_count": final_attempt.get("json_retry_count", 0),
@@ -783,6 +832,7 @@ def main() -> None:
                     "final_reply": attempt_result["final_reply"],
                     "tool_calls": attempt_result["tool_calls"],
                     "final_sql": attempt_result["final_sql"],
+                    "answer_sql": attempt_result["answer_sql"],
                     "sql_call_count": attempt_result["sql_call_count"],
                     "tool_call_count": attempt_result["tool_call_count"],
                     "json_retry_count": attempt_result["json_retry_count"],

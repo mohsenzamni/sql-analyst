@@ -49,7 +49,10 @@ def test_run_readonly_sql_marks_truncated_results() -> None:
     assert result["truncated"] is True
     assert result["warning"] == (
         "Result truncated at 100 rows. row_count is NOT the true number of rows. "
-        "Do not report row_count as a count. Use COUNT(*) in SQL to count."
+        "The returned rows are incomplete: do not use them to calculate a total, "
+        "average, or percentage for the full result, even with a separately queried "
+        "count. Run a SQL aggregation over all matching rows instead. For a list, "
+        "identify it as partial and use COUNT(*) in SQL if the true count is needed."
     )
 
 

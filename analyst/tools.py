@@ -140,8 +140,11 @@ def run_readonly_sql(query: str) -> dict[str, Any]:
     if truncated:
         result["warning"] = (
             f"Result truncated at {MAX_ROWS} rows. row_count is NOT the true "
-            "number of rows. Do not report row_count as a count. Use COUNT(*) "
-            "in SQL to count."
+            "number of rows. The returned rows are incomplete: do not use them "
+            "to calculate a total, average, or percentage for the full result, "
+            "even with a separately queried count. Run a SQL aggregation over all "
+            "matching rows instead. For a list, identify it as partial and use "
+            "COUNT(*) in SQL if the true count is needed."
         )
     return result
 
@@ -233,7 +236,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "calculate",
-            "description": "Calculate arithmetic across numbers, such as growth or percentage differences.",
+            "description": (
+                "Calculate arithmetic across separate SQL query results only when "
+                "the calculation cannot be expressed in one SQL statement. Compute "
+                "metrics from one dataset directly in SQL."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {

@@ -57,6 +57,12 @@ if it is not set there. Accepted values are `true` and `false`.
 
 The evaluation suite calls the configured model and stores each case's reply, tool calls, final SQL, pass/fail evidence, and full JSONL trace. Choose a new run name for each run; existing result names are not overwritten.
 
+For SQL scoring, the runner uses the final answer's declared SQL only if that exact
+query succeeded in the final turn. Reports retain the last called query as
+`final_sql` and record the selected query as `answer_sql`. Older traces without
+declared SQL fall back to the last query. A matching query alone does not prove
+the reply is correct; each case's reply checks still apply.
+
 ```powershell
 python evals\run_evals.py <run_name>
 ```

@@ -1,0 +1,5 @@
+{"event": "run_started", "question": "hi", "max_steps": 8}
+{"event": "llm_response", "step": 1, "content": "{\"answer\":\"Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask.\",\"sql_used\":\"\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 1372, "completion_tokens": 36, "total_tokens": 1408}}
+{"event": "answer_verification_requested"}
+{"event": "llm_response", "step": 2, "content": "{\"answer\":\"Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask.\",\"sql_used\":\"\",\"assumptions\":[]}", "tool_calls": [], "usage": {"prompt_tokens": 1504, "completion_tokens": 36, "total_tokens": 1540}}
+{"event": "run_finished", "answer": {"answer": "Hello! How can I assist you today? If you have any questions about the sales database, feel free to ask.", "sql_used": "", "assumptions": []}, "output_invalid": false, "json_retry_count": 0}
